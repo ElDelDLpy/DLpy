@@ -1,8 +1,8 @@
 {
-  "version": "0.1.3",
+  "version": "0.1.4",
   "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
   "notes": {
-    "es": "Link reparado",
-    "en": "Link fixed"
+    "es": "Los ajustes ahora se guardan en DLpy/<versión>/<rama>/config.txt",
+    "en": "Settings are now saved in DLpy/<version>/<branch>/config.txt"
   }
 }
