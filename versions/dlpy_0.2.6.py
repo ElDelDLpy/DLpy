@@ -1,6 +1,6 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
-# 0.2.6 (ELC): MODO ELC (Execute Long Command) EN TRES COMANDOS, para que ninguno llegue al timeout: 1) `--scm <url> --long` (analiza),
+# 0.2.6: MODO ELC (Execute Long Command) EN TRES COMANDOS, para que ninguno llegue al timeout: 1) `--scm <url> --long` (analiza),
 #        2) `--shortcutpick <pick> <url> --long --defer` (baja con % real; si el archivo hay que convertirlo NO lo convierte: devuelve
 #        {"dlpy":"convert","ok":true,"need_convert":true,"file_path":...,"file_title":...,"langs":"es,en"} (JSON por stdout, no se manda al atajo); si no, hace etiquetas y «Software de codificacion» y devuelve
 #        {"dlpy":"file","ok":true,"need_convert":false,...}), 3) `--convert <file_path> <langs> --long` (conversion con % real; devuelve {"dlpy":"file",...}). Los modos del atajo
@@ -1610,8 +1610,6 @@ def update_due(set_next=None):
 def fetch_update():
     """(consultado, version, codigo): consultado=False si no se pudo hablar con GitHub; version/codigo solo si hay un Release MAS NUEVO
     y verificado (sha256, compila, #!dlpy.py y VERSION igual a la del tag)."""
-    if "dev" in VERSION:        # una version «dev» nunca se reemplaza por un Release (se instala a mano desde la rama dev)
-        return True, None, None
     try:
         rel = json.loads(http_get("https://api.github.com/repos/%s/releases/latest" % REPO, 5).decode("utf-8"))
         tag = str(rel["tag_name"])
