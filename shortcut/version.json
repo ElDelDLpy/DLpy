@@ -1,8 +1,8 @@
 {
-  "version": "0.1.4",
+  "version": "0.1.5",
   "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
   "notes": {
-    "es": "Los ajustes ahora se guardan en DLpy/<versión>/<rama>/config.txt",
-    "en": "Settings are now saved in DLpy/<version>/<branch>/config.txt"
+    "es": "Beta simplificada (Normal/ELC directo desde Configuración; el aviso de conversión solo ofrece «Entendido» y «No volver a mostrar»). Nuevo: sugerencia para activar ELC si tu sistema es compatible, y frecuencia de actualización «cada vez que se abra».",
+    "en": "Simplified beta (Normal/ELC straight from Settings; the conversion notice only offers “Got it” and “Don't show again”). New: a suggestion to turn on ELC when your system supports it, and an update frequency of “every time it opens”."
   }
 }
