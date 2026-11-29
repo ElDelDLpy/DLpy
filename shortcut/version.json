@@ -1,8 +1,8 @@
 {
-  "version": "dev.testing",
+  "version": "dev.testing.2",
   "script": "0.2.6 dev",
   "notes": {
-    "es": "Modo ELC en tres Long Command: análisis, descarga con porcentaje y conversión solo si hace falta. Requiere iOS 27, a-Shell mini actualizado y dlpy.py 0.2.6 dev (rama dev). Con videos pesados puede fallar o dejar el dispositivo lento.",
-    "en": "ELC mode with three Long Commands: analysis, download with percentage and conversion only when needed. Requires iOS 27, an up-to-date a-Shell mini and dlpy.py 0.2.6 dev (dev branch). With heavy videos it may fail or slow your device down."
+    "es": "Modo ELC en tres Long Command: análisis, descarga con porcentaje y conversión solo si hace falta. Nuevo: aviso antes de convertir (en videos largos, de mucha calidad o pesados puede tardar), con la opción «No volver a mostrar y continuar» y un ajuste en Configuración para reactivarlo. Requiere iOS 27, a-Shell mini actualizado y dlpy.py 0.2.6 dev (rama dev). Con videos pesados puede fallar o dejar el dispositivo lento.",
+    "en": "ELC mode with three Long Commands: analysis, download with percentage and conversion only when needed. New: notice before converting (long, high-quality or heavy videos may take a while), with a “Don't show again and continue” option and a setting in Configuration to turn it back on. Requires iOS 27, an up-to-date a-Shell mini and dlpy.py 0.2.6 dev (dev branch). With heavy videos it may fail or slow your device down."
   }
 }
