@@ -86,7 +86,7 @@
   "now_scheduled": "Búsqueda programada",
   "now_note": "Se hará al abrir de nuevo el atajo:",
   "reset_title": "Restablecer configuración",
-  "reset_confirm": "Se restablecen: ⏱️ frecuencia (semanal), 🔔 aviso previo (sí), 🌿 canal (el del atajo), 📂 al terminar (vista previa), ⚡ ejecución (Normal), 🚀 sugerencia de ELC (sí), 🔥 aviso de conversión (sí) y 🖥️ la verificación de a-Shell mini (se vuelve a preguntar). El idioma no cambia.",
+  "reset_confirm": "Se restablecen: ⏱️ frecuencia (semanal), 🔔 aviso previo (sí), 🌿 canal (el del atajo), 📂 al terminar (vista previa), ⚡ ejecución (Normal), 🚀 sugerencia de ELC (sí) y 🖥️ la verificación de a-Shell mini (se vuelve a preguntar). El idioma no cambia.",
   "reset_done": "Configuración restablecida.",
   "cfg_language": "Idioma",
   "cfg_language_msg": "Vuelve a abrir el atajo para elegir el idioma.",
@@ -115,5 +115,10 @@
   "elc_sug_2": "Requiere a-Shell mini actualizado, con «Execute Long Command».",
   "elc_sug_enable": "Activar ELC y continuar",
   "elc_sug_later": "Ahora no",
-  "elc_sug_never": "No volver a sugerir"
+  "elc_sug_never": "No volver a sugerir",
+  "list_ask": "Este video está dentro de una lista. ¿Qué bajar?",
+  "list_only_video": "Solo este video",
+  "list_whole": "Toda la lista",
+  "list_quality": "Calidad (best = máxima, audio = solo audio)",
+  "list_items": "Elementos a descargar"
 }

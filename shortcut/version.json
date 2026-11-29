@@ -1,8 +1,8 @@
 {
-  "version": "0.1.6",
+  "version": "0.1.7",
   "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
   "notes": {
-    "es": "Nuevo aviso «Todo al día» cuando buscas actualizaciones y no hay nada nuevo. La bandera del inglés ahora es 🇺🇸.",
-    "en": "New “Up to date” notice when you check for updates and nothing new is found. The English flag is now 🇺🇸."
+    "es": "Listas de reproducción en ELC: eliges calidad y elementos y se bajan en un solo comando (también desde un video con ?list=). Descarga y conversión en un solo Execute Long Command. Requiere dlpy.py 0.3.0.",
+    "en": "Playlists in ELC: pick quality and items and they download in a single command (also from a video with ?list=). Download and conversion in a single Execute Long Command. Requires dlpy.py 0.3.0."
   }
 }
