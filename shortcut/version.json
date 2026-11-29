@@ -1,7 +1,8 @@
 {
-  "version": "alpha.LC.ARI",
+  "version": "dev.testing",
+  "script": "0.2.6 dev",
   "notes": {
-    "es": "Versión alpha.LC.ARI (pruebas, rama dev): atajo optimizado y sin «Verificar a-Shell mini» en Configuración.",
-    "en": "alpha.LC.ARI build (testing, dev branch): optimized shortcut and without “Verify a-Shell mini” in Settings."
+    "es": "Modo ELC en tres Long Command: análisis, descarga con porcentaje y conversión solo si hace falta. Requiere iOS 27, a-Shell mini actualizado y dlpy.py 0.2.6 dev (rama dev). Con videos pesados puede fallar o dejar el dispositivo lento.",
+    "en": "ELC mode with three Long Commands: analysis, download with percentage and conversion only when needed. Requires iOS 27, an up-to-date a-Shell mini and dlpy.py 0.2.6 dev (dev branch). With heavy videos it may fail or slow your device down."
   }
 }
