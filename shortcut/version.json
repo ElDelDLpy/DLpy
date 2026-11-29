@@ -1,8 +1,7 @@
 {
-  "version": "0.1.3",
-  "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
+  "version": "0.1.4",
   "notes": {
-    "es": "Link reparado",
-    "en": "Link fixed"
+    "es": "Corrige la rama: el canal elegido en Configuración (main/dev) ahora siempre manda al buscar el atajo, dlpy.py y los idiomas. Los archivos descargados se guardan por rama (DLpy/<rama>/) y dlpy.py se reinstala si cambia la rama.",
+    "en": "Branch fix: the channel chosen in Settings (main/dev) now always decides where the shortcut, dlpy.py and language packs are fetched from. Downloaded files are stored per branch (DLpy/<branch>/) and dlpy.py is reinstalled when the branch changes."
   }
 }
