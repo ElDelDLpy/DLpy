@@ -1,7 +1,7 @@
 {
-  "version": "0.1.3",
+  "version": "alpha.LC.ARI",
   "notes": {
-    "es": "Atajo optimizado (menos acciones) y se quita «Verificar a-Shell mini» de Configuración; la verificación inicial se mantiene.",
-    "en": "Optimized shortcut (fewer actions) and “Verify a-Shell mini” removed from Settings; the initial check stays."
+    "es": "Versión alpha.LC.ARI (pruebas, rama dev): atajo optimizado y sin «Verificar a-Shell mini» en Configuración.",
+    "en": "alpha.LC.ARI build (testing, dev branch): optimized shortcut and without “Verify a-Shell mini” in Settings."
   }
 }
