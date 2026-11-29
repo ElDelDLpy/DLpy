@@ -1,5 +1,19 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
+# 0.3.1 (dev): LISTAS CON ELC DIRECTO. --scm --long en una lista de reproduccion ya incluye title/count/items (mismo formato que
+#        --playlist) dentro del JSON use_scb/reason=playlist, para que el atajo muestre la selección sin un segundo Execute Long
+#        Command. El atajo pregunta primero «video o solo audios» (preset) y luego los elementos. (resto de 0.3.0 sigue:)
+# 0.3.0 (dev): ELC MAS ROBUSTO (Execute Long Command). (1) CANCELAR: `--cancel` (desde el Execute Command normal, que es otra extension) deja una orden en
+#        dlpy-dev_files/_run/cancel; el trabajo largo la revisa en cada aviso de avance, en el logger de yt-dlp, en el bucle de ffmpeg y en cada
+#        `progress` y se detiene limpio (ffmpeg se termina, lo bajado queda en cache para reanudar) devolviendo {"ok":false,"cancelled":true}.
+#        Motivo: parar el atajo NO mata el comando activo de a-Shell y solo cabe un long command a la vez («Another long command is already
+#        running»). `--status` dice si hay uno en marcha (archivo _run/long.json, se refresca cada ~2 s). (2) LATIDO: en tramos sin avance
+#        se reenvia la ultima orden de `progress` cada ~8 s (sin hilos: lo hace el logger/ffmpeg en el hilo principal). (3) LISTAS EN UN SOLO ELC:
+#        `--playlist <url> [--long]` -> {"dlpy":"playlist","items":[{n,title,url,dur}]}; `--queue <url> <sel> <preset> --long` (sel = all | 1-3,7 | «3. Titulo|7. Otro» (etiquetas del selector);
+#        preset = best|1080|720|480|audio) baja y convierte los elegidos en un solo comando con titulo «N/M ...» y un unico aro 0-99, un error no
+#        detiene la cola -> {"dlpy":"queue","files":[{file_path,file_title}],"errors":[...],"cancelled":false}. (4) MANTENIMIENTO EN ELC: con --long,
+#        --update/--update-langs/--update-modules/--update-deps/--update-all/--self-update corren con aviso y devuelven {"dlpy":"update",...}.
+#        (5) VIDEO CON ?list=: --scm --long agrega "has_list":true y "list_url" (YouTube; ignora mezclas RD y listas WL/LL) para que el atajo pregunte solo video / toda la lista.
 # 0.2.9 (dev): ARCHIVO dlpy-dev.py (se ejecuta con `python ~/Documents/dlpy-dev.py`), con config propia (dlpy-dev_config.json) y carpeta propia
 #        (dlpy-dev_files/: descargas, idiomas, cache, modulos), para no chocar con dlpy.py normal. UN SOLO LONG COMMAND PARA DESCARGAR Y CONVERTIR. Causa de los timeouts de «Execute Long Command» en pruebas: el avance
 #        llegaba a 100 % a mitad del comando (fin de la descarga) y luego volvia a 0 %; iOS da la tarea por terminada al ver «100 de 100»
@@ -149,7 +163,7 @@ import importlib.util
 import subprocess
 import urllib.parse
 
-VERSION = "0.2.9"
+VERSION = "0.3.1"
 DEV = True              # rama dev: no se actualiza sola desde los Releases (que son de main); el atajo la instala desde dev/script
 
 START = time.time()     # para el limite de tiempo de --scm
@@ -590,21 +604,118 @@ def jprint(obj):
     sys.stdout.flush()
 
 
-def prog(*args):
-    """Avance para Execute Long Command (comando `progress` de a-Shell). Sin --long no hace nada y nunca falla."""
+class Cancelled(KeyboardInterrupt):
+    """Orden de --cancel recibida. KeyboardInterrupt: ya la tratan los mismos except que Ctrl-C (y no la atrapa `except Exception`)."""
+
+
+def run_dir():
+    return os.path.join(base_dir(), "_run")
+
+
+def _cancel_path():
+    return os.path.join(run_dir(), "cancel")
+
+
+def _status_path():
+    return os.path.join(run_dir(), "long.json")
+
+
+def write_status(force=False):
+    """--long: deja en _run/long.json que hay un trabajo largo (lo lee --status). Como mucho cada ~2 s."""
+    now = time.time()
+    if not LONG or (not force and now - _PG.get("st", 0.0) < 2.0):
+        return
+    _PG["st"] = now
+    try:
+        os.makedirs(run_dir(), exist_ok=True)
+        with open(_status_path(), "w", encoding="utf-8") as f:
+            json.dump({"pid": os.getpid(), "kind": _PG.get("kind"), "start": _PG.get("t0"), "updated": now,
+                       "title": _PG.get("title"), "pct": _PG.get("shown")}, f)
+    except Exception:
+        pass
+
+
+def long_begin(kind):
+    """--long: marca el inicio del trabajo; borra una orden de cancelar vieja."""
     if not LONG:
         return
+    _PG["t0"], _PG["kind"] = time.time(), kind
+    try:
+        os.remove(_cancel_path())
+    except OSError:
+        pass
+    write_status(True)
+
+
+def long_end():
+    if not LONG:
+        return
+    for f in (_status_path(), _cancel_path()):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+def cancel_check():
+    """--long: si hay orden de --cancel, la consume y lanza Cancelled (una sola vez)."""
+    if not LONG:
+        return
+    try:
+        m = os.path.getmtime(_cancel_path())
+    except OSError:
+        return
+    try:
+        os.remove(_cancel_path())
+    except OSError:
+        pass
+    if m >= _PG.get("t0", 0.0) - 2.0:
+        raise Cancelled()
+
+
+def _prog_raw(*args):
     try:
         subprocess.run(["progress"] + [str(a) for a in args], capture_output=True)
     except Exception:
         pass
+    _PG["sent"] = time.time()
+
+
+def prog(*args):
+    """Avance para Execute Long Command (comando `progress` de a-Shell). Sin --long no hace nada y nunca falla (salvo Cancelled)."""
+    if not LONG:
+        return
+    cancel_check()
+    _prog_raw(*args)
+
+
+def prog_tick():
+    """--long: llamar seguido desde el hilo principal (logger, hooks, bucle de ffmpeg): atiende --cancel, reenvia la ultima orden de
+    `progress` si pasaron ~8 s sin avisar (iOS puede cancelar lo que no reporta avance) y refresca _run/long.json."""
+    if not LONG:
+        return
+    cancel_check()
+    if time.time() - _PG.get("sent", 0.0) >= 8.0:
+        if _PG["mode"] == "ind":
+            _prog_raw("--indeterminate")
+        elif _PG["mode"] == "pct" and _PG["shown"] >= 0:
+            _prog_raw("%d%%" % _PG["shown"])
+    write_status()
+
+
+def _pre(title):
+    """Prefijo «N/M » de la cola (si hay) delante del titulo."""
+    pre = _PG.get("pre") or ""
+    if title is None or not pre or title.startswith(pre):
+        return title
+    return pre + title
 
 
 def prog_busy(title=None):
     """--long: spinner (indeterminado) con titulo. No repite ordenes iguales."""
     if not LONG:
         return
-    title = clean_title(title) if title is not None else None
+    title = _pre(clean_title(title) if title is not None else None)
     if title is not None and title != _PG["title"]:
         _PG["title"] = title
         prog("--title", title)
@@ -623,7 +734,7 @@ def prog_pct(pct, title=None):
     if not LONG:
         return
     pct = max(0, min(99, int(_PG["lo"] + (_PG["hi"] - _PG["lo"]) * max(0, min(100, pct)) / 100.0)))    # nunca 100: iOS da la tarea por terminada y quita el tiempo en segundo plano (solo --done)
-    title = clean_title(title) if title is not None else None
+    title = _pre(clean_title(title) if title is not None else None)
     if title is not None and title != _PG["title"]:
         _PG["title"] = title
         prog("--title", title)
@@ -643,7 +754,7 @@ def clean_title(t):
 
 def live_title(label, pct=None, extra=""):
     """--long: «Nombre · 45% · dato». iOS corta el titulo a ~28 caracteres: si no cabe se quita `extra`."""
-    t = clean_title(label) + ((" · %d%%" % int(pct)) if pct is not None else "")
+    t = (_PG.get("pre") or "") + clean_title(label) + ((" · %d%%" % int(pct)) if pct is not None else "")
     return t + " · " + extra if extra and len(t + " · " + extra) <= 28 else t
 
 def est_size(f, dur=None):
@@ -683,6 +794,7 @@ def long_pct():
 
 def long_hook(d):
     """--long: avance real. Por pista: fraccion = bytes/total (o fragmentos, o bytes/tamano esperado) y su peso en bytes."""
+    prog_tick()
     st = d.get("status")
     inf = d.get("info_dict") or {}
     key = str(inf.get("format_id") or d.get("filename") or "?")
@@ -801,6 +913,8 @@ class _Log:
         # yt-dlp manda aqui cada paso ("Downloading webpage"...): sirve para cortar sin hilos ni os._exit
         if self.deadline is not None and time.time() > self.deadline:
             raise _Deadline()
+        if LONG:
+            prog_tick()
 
     info = warning = error = debug
 
@@ -1067,11 +1181,11 @@ def silent(fn, *a, **k):
         return fn(*a, **k)
 
 
-def extract(yt, url, sock=25, deadline=None):
+def extract(yt, url, sock=25, deadline=None, noplaylist=True):
     log = _Log()
     log.deadline = deadline
     o = {"quiet": True, "no_warnings": True, "logger": log, "skip_download": True,
-         "noplaylist": True, "extract_flat": "in_playlist", "socket_timeout": sock}
+         "noplaylist": noplaylist, "extract_flat": "in_playlist", "socket_timeout": sock}
     with yt.YoutubeDL(o) as y:
         return y.extract_info(url, download=False)
 
@@ -1757,20 +1871,57 @@ def make_payload(info, url, vmax=60, tmax=20, apple_first=False):
 
 def analyze(yt, url, sock, vmax=60, tmax=20, deadline=None, apple_first=False):
     """(payload, info). payload = dict para el atajo; info = datos de yt-dlp (None si no hay).
-    Con `deadline` lanza _Deadline si se pasa de ese instante."""
+    Con `deadline` lanza _Deadline si se pasa de ese instante.
+    Listas: con --long (ELC) ya trae title/count/items para que el atajo muestre la selección directo
+    sin un segundo --playlist; sin --long solo avisa use_scb (el atajo o terminal se encargan)."""
     info = extract(yt, url, sock, deadline)
     if not info:
         return {"ok": False, "error": tr("No se encontraron formatos descargables.")}, None
     if is_playlist(info):
-        return {"ok": True, "use_scb": True, "reason": "playlist"}, info
+        res = {"ok": True, "use_scb": True, "reason": "playlist"}
+        if LONG:
+            # Misma lógica que playlist_items: extracción plana completa (aunque el enlace traiga ?list=)
+            try:
+                info2, items = playlist_items(yt, url)
+                info = info2 or info
+            except Exception:
+                items = []
+            res.update({
+                "title": safe_title(info.get("title"), 50, ""),
+                "count": len(items),
+                "single": not items,
+                "truncated": len(items) > 500,
+                "items": items[:500],
+                "dups": info.get("_dups", 0),
+            })
+        return res, info
     if info.get("is_live"):
         return {"ok": False, "error": tr("Las transmisiones en vivo no se pueden descargar.")}, info
     return make_payload(info, url, vmax, tmax, apple_first), info
 
 
+def list_url_of(url):
+    """Enlace de video de YouTube que ademas trae ?list=: devuelve el enlace de esa lista (o None). Ignora las mezclas (RD...) y las listas privadas (WL, LL)."""
+    try:
+        u = urllib.parse.urlparse(url)
+        host = (u.netloc or "").lower()
+        if not (host.endswith("youtube.com") or host == "youtu.be"):
+            return None
+        q = urllib.parse.parse_qs(u.query)
+        lid = (q.get("list") or [""])[0]
+        is_video = bool(q.get("v")) or host == "youtu.be" or u.path.startswith(("/shorts/", "/live/", "/embed/"))
+        if not lid or not is_video or lid[:2] in ("RD", "WL") or lid == "LL":
+            return None
+        return "https://www.youtube.com/playlist?list=" + urllib.parse.quote(lid)
+    except Exception:
+        return None
+
+
 def long_scm(url):
     """--scm --long: como --scm pero sin limite de tiempo (Execute Long Command). Instala yt-dlp si falta.
-    Devuelve el JSON shortcutmode COMPLETO (sin topes de videos/pistas, lo Apple nativo primero); solo las listas de reproduccion piden --scb (menus en la terminal)."""
+    Devuelve el JSON shortcutmode COMPLETO (sin topes de videos/pistas, lo Apple nativo primero).
+    Listas: {"ok":true,"use_scb":true,"reason":"playlist","title","count","items":[...]} para que el atajo
+    muestre la selección directo (sin un segundo --playlist)."""
     warnings.filterwarnings("ignore")
     buf = io.StringIO()
 
@@ -1792,7 +1943,13 @@ def long_scm(url):
             if yt is None:
                 return out({"ok": False, "error": tr("No se pudo instalar yt-dlp. Revisa tu conexión.")})
             prog_busy(tr("🔎 Analizando enlace…"))
-            return out(analyze(yt, url, 25, vmax=None, tmax=None, apple_first=True)[0])
+            res = analyze(yt, url, 25, vmax=None, tmax=None, apple_first=True)[0]
+            li = list_url_of(url)
+            if li and res.get("ok") and not res.get("use_scb"):      # video con ?list=: el atajo pregunta si bajar solo el video o toda la lista
+                res["has_list"], res["list_url"] = True, li
+            return out(res)
+    except KeyboardInterrupt:
+        out({"ok": False, "cancelled": True, "error": tr("Cancelado.")})
     except Exception as e:
         out({"ok": False, "error": tr("No se pudo leer el enlace: {e}", e=clean_err(e))})
     finally:
@@ -2328,6 +2485,7 @@ def run_conv(args, out, dur=None, show=False, ui=None, label=None):
     label = label or tr("🔄 Convirtiendo…")
     try:
         while proc.poll() is None:
+            prog_tick()
             secs, speed, size = _read_progress(pfile)
             tick += 1
             if secs is not None and dur:
@@ -2607,6 +2765,8 @@ def long_pick(pick, url):
             if yt is None:
                 return emit_long(ok=False, error=tr("No se pudo instalar yt-dlp. Revisa tu conexión."))
             run_pick(yt, url, *pr)
+    except KeyboardInterrupt:
+        emit_long(ok=False, cancelled=True, error=tr("Cancelado."))
     except Exception as e:
         emit_long(ok=False, error=clean_err(e))
     if not _PG["emitted"]:
@@ -2663,6 +2823,8 @@ def cmd_convert(path, langs=""):
             warns = warn_list(apple_warn, tag_err, tool_err)
             extra = {"warn": " ".join(warns)} if warns else {}
             return emit_long(ok=True, file_path=shared_path(new), file_title=os.path.basename(new), **extra)
+    except KeyboardInterrupt:
+        emit_long(ok=False, cancelled=True, error=tr("Cancelado."))
     except Exception as e:
         emit_long(ok=False, error=clean_err(e))
     finally:
@@ -2740,6 +2902,223 @@ def interactive_single(yt, info, url):
     run_pick(yt, url, v, a, x)
 
 
+# ------------------------------------------------ 0.3.0: cancelar, estado, listas y mantenimiento en ELC
+def read_status():
+    try:
+        with open(_status_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def cmd_cancel():
+    """--cancel: pide parar el trabajo largo (se corre con el Execute Command normal: el long command esta ocupado)."""
+    st = read_status()
+    try:
+        os.makedirs(run_dir(), exist_ok=True)
+        with open(_cancel_path(), "w", encoding="utf-8") as f:
+            f.write(str(time.time()))
+    except OSError as e:
+        return print(tr("❌ No se pudo cancelar: {e}", e=clean_err(e)))
+    if st and time.time() - (st.get("updated") or 0) < 60:
+        print(tr("🛑 Cancelando «{t}»… se detiene en unos segundos.", t=st.get("title") or st.get("kind") or "DLpy"))
+    else:
+        print(tr("ℹ️ No veo ningún trabajo largo activo. Si quedó uno en pausa, se detendrá al reanudar."))
+
+
+def cmd_status():
+    st = read_status()
+    if not st or time.time() - (st.get("updated") or 0) > 60:
+        return print(tr("Sin trabajo largo en marcha."))
+    p = st.get("pct")
+    print(tr("En marcha: {k} · {t}{p} · desde hace {s}", k=st.get("kind") or "?", t=st.get("title") or "DLpy",
+             p=(" · %s%%" % p) if isinstance(p, int) and p >= 0 else "", s=fmt_dur(max(0, time.time() - (st.get("start") or time.time())))))
+
+
+def playlist_items(yt, url):
+    """(info, items) de una lista de reproduccion (extraccion plana, aunque el enlace traiga ?list= de un video). items = [{n,title,url,dur}]."""
+    info = extract(yt, url, 25, noplaylist=False)
+    items = []
+    seen = set()
+    if is_playlist(info):
+        for e in info.get("entries") or []:
+            eu = (e or {}).get("webpage_url") or (e or {}).get("url") or ""
+            if not eu.startswith("http"):
+                continue
+            if eu in seen:              # posts con varios videos (tweet, carrusel): todos comparten el enlace y no se pueden bajar por separado
+                info["_dups"] = info.get("_dups", 0) + 1
+                continue
+            seen.add(eu)
+            items.append({"n": len(items) + 1, "title": safe_title(e.get("title"), 50, ""), "url": eu, "dur": int(e.get("duration") or 0)})
+    return info, items
+
+
+def cmd_playlist(url):
+    """--playlist <url> [--long]: JSON {"dlpy":"playlist","ok":true,"title","count","items":[...]} (para elegir y luego --queue)."""
+    warnings.filterwarnings("ignore")
+    buf = io.StringIO()
+    res = {"ok": False, "error": "?"}
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            url = clean_url(url)
+            if not url:
+                res = {"ok": False, "error": tr("No se encontró un enlace válido.")}
+            else:
+                prog_busy(tr("🔎 Analizando lista…"))
+                yt = import_ytdlp(True)
+                if yt is None:
+                    res = {"ok": False, "error": tr("No se pudo instalar yt-dlp. Revisa tu conexión.")}
+                else:
+                    info, items = playlist_items(yt, url)
+                    res = {"ok": True, "title": safe_title(info.get("title"), 50, ""), "count": len(items), "single": not items,
+                           "truncated": len(items) > 500, "items": items[:500], "dups": info.get("_dups", 0)}
+    except KeyboardInterrupt:
+        res = {"ok": False, "cancelled": True, "error": tr("Cancelado.")}
+    except Exception as e:
+        res = {"ok": False, "error": tr("No se pudo leer el enlace: {e}", e=clean_err(e))}
+    if LONG:
+        prog("--done")
+        return emit_long(dlpy="playlist", **res)
+    res["dlpy"] = "playlist"
+    jprint(res)
+
+
+QUEUE_PRESETS = {       # preset -> (formato con ffmpeg, formato sin union, solo audio)
+    "best": ("bv*+ba/b", "b", False),
+    "1080": ("bv*[height<=1080]+ba/b[height<=1080]", "b[height<=1080]/b", False),
+    "720": ("bv*[height<=720]+ba/b[height<=720]", "b[height<=720]/b", False),
+    "480": ("bv*[height<=480]+ba/b[height<=480]", "b[height<=480]/b", False),
+    "audio": ("ba/b", "ba/b", True),
+}
+
+
+def parse_sel(sel, n):
+    """«all» o «1-3,7» -> [1,2,3,7] dentro de 1..n, sin repetir y en ese orden."""
+    sel = (sel or "").strip()
+    if "|" in sel or re.match(r"\d+\.\s", sel):          # etiquetas del selector del atajo unidas con «|»: «3. Titulo|7. Otro»
+        out = []
+        for part in sel.split("|"):
+            m = re.match(r"\s*(\d+)\.\s", part)
+            if m and 1 <= int(m.group(1)) <= n and int(m.group(1)) not in out:
+                out.append(int(m.group(1)))
+        return out
+    sel = sel.lower()
+    if sel in ("", "all", "todo", "todos", "*"):
+        return list(range(1, n + 1))
+    out = []
+    for part in sel.replace(" ", "").split(","):
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            continue
+        a = int(m.group(1))
+        b = int(m.group(2) or a)
+        if a > b:
+            a, b = b, a
+        for k in range(max(1, a), min(b, n) + 1):
+            if k not in out:
+                out.append(k)
+    return out
+
+
+def cmd_queue(url, sel="all", preset="best"):
+    """--queue <url> <sel> <preset> --long: baja y convierte varios elementos de una lista en UN solo Execute Long Command.
+    Un solo aro 0-99 (cada elemento ocupa su tramo; titulo «N/M ...»); un error no detiene la cola; --cancel la corta y devuelve lo ya hecho."""
+    if not LONG:
+        return print(tr("❌ --queue necesita --long (Execute Long Command)."))
+    warnings.filterwarnings("ignore")
+    buf = io.StringIO()
+    files, errors, cancelled, total, fatal = [], [], False, 0, ""
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            url = clean_url(url)
+            if not url:
+                fatal = tr("No se encontró un enlace válido.")
+            else:
+                prog_busy("DLpy")
+                yt = import_ytdlp(True)
+                if yt is None:
+                    fatal = tr("No se pudo instalar yt-dlp. Revisa tu conexión.")
+                else:
+                    prog_busy(tr("🔎 Analizando lista…"))
+                    info, items = playlist_items(yt, url)
+                    order = parse_sel(sel, len(items))
+                    if not items:
+                        fatal = tr("El enlace no es una lista con elementos descargables.")
+                    elif not order:
+                        fatal = tr("La selección no coincide con ningún elemento.")
+                    else:
+                        total = len(order)
+                        f_merge, f_single, audio = QUEUE_PRESETS.get((preset or "best").lower(), QUEUE_PRESETS["best"])
+                        fmt = f_merge if can_merge(CFG["FFMPEG"]) else f_single
+                        for k, idx in enumerate(order, 1):
+                            it = items[idx - 1]
+                            lo, hi = 99.0 * (k - 1) / total, 99.0 * k / total
+                            mid = lo + 0.55 * (hi - lo)
+                            _PG["pre"] = "%d/%d " % (k, total)
+                            _PG["trk"], _PG["exp"], _PG["n"], _PG["pct"], _PG["last"] = {}, {}, 1, 0, 0.0
+                            pg_range(lo, mid)
+                            prog_pct(0, tr("⬇️ Descargando…"))
+                            try:
+                                path, _t = download(yt, it["url"], fmt, CFG["MERGE"], False, audio, audio_fmt=CFG["AUDIO"],
+                                                    cache_h=cache_hours(), dup=CFG["DUP"])
+                                if not path or not os.path.exists(path):
+                                    raise RuntimeError(tr("archivo"))
+                                pg_range(mid, hi)
+                                path, apple_warn, tag_err, tool_err = post_process(path, None, quiet=True)
+                                f = {"n": it["n"], "file_path": shared_path(path), "file_title": os.path.basename(path)}
+                                w = warn_list(apple_warn, tag_err, tool_err)
+                                if w:
+                                    f["warn"] = " ".join(w)
+                                files.append(f)
+                            except Exception as ex:
+                                errors.append({"n": it["n"], "title": it["title"], "error": clean_err(ex)})
+    except KeyboardInterrupt:
+        cancelled = True
+    except Exception as e:
+        fatal = clean_err(e)
+    _PG["pre"] = ""
+    prog("--done")
+    extra = {}
+    if fatal:
+        extra["error"] = fatal
+    elif cancelled:
+        extra["error"] = tr("Cancelado.")
+    elif not files and errors:
+        extra["error"] = errors[0]["error"]
+    emit_long(dlpy="queue", ok=bool(files) and not fatal, cancelled=cancelled, total=total, done=len(files), failed=len(errors),
+              files=files, errors=errors[:10], **extra)
+
+
+LONG_MAINT = ("--update", "--update-langs", "--update-modules", "--update-deps", "--update-all", "--self-update")
+
+
+def long_maint(c, rest):
+    """--long con comandos de actualizacion: corren en Execute Long Command con aviso y devuelven {"dlpy":"update","ok",...,"updates":[...]}."""
+    warnings.filterwarnings("ignore")
+    buf = io.StringIO()
+    ok, err = True, ""
+    prog_busy(tr("🔄 Actualizando…"))
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            if c == "--update":
+                cmd_update()
+            elif c == "--update-langs":
+                cmd_update_langs(rest)
+            elif c == "--update-modules":
+                cmd_update_modules()
+            elif c == "--update-deps":
+                cmd_update_deps()
+            elif self_update(sys.argv, quiet=True, force=True):
+                return              # DLpy se actualizo y la version nueva siguio con estos mismos argumentos (ella emite el JSON)
+    except KeyboardInterrupt:
+        ok, err = False, tr("Cancelado.")
+    except Exception as e:
+        ok, err = False, clean_err(e)
+    prog("--done")
+    text = "\n".join(ANSI.sub("", buf.getvalue()).strip().splitlines()[-10:])
+    emit_long(dlpy="update", ok=ok, text=text, **({"error": err} if err else {}))
+
+
 def interactive_playlist(yt, info, url):
     entries = [e for e in (info.get("entries") or []) if e]
     print(trn("📃 Lista con {n} elemento: {t}", "📃 Lista con {n} elementos: {t}", len(entries), t=safe_title(info.get("title"), 50, "")))
@@ -2814,6 +3193,10 @@ Además: --update (actualiza yt-dlp), --update-langs [códigos] (re-baja idiomas
              "                                      la lista completa de formatos con lo Apple nativo primero"))
     print(tr("  --convert <archivo> [idiomas]       conversion a Apple + etiquetas de un archivo ya bajado (con --long, en ELC)\n"
              "  --defer (con --shortcutpick)        si hay que convertir, manda {\"dlpy\":\"convert\"} al atajo en vez de convertir"))
+    print(tr("  --cancel / --status                 parar el trabajo largo en marcha / ver si hay uno (usar el Execute Command normal)\n"
+             "  --playlist <url> [--long]           JSON con los elementos de una lista\n"
+             "  --queue <url> <sel> <preset> --long baja varios de una lista en un solo ELC (sel: all | 1-3,7; preset: best|1080|720|480|audio)\n"
+             "  --update... --long                  las actualizaciones tambien corren en ELC"))
 
 
 def main(argv):
@@ -2828,12 +3211,22 @@ def main(argv):
     if not a:
         return self_update(argv, quiet=False) or cmd_term("")
     c = a[0]
-    QUIET_UPD = LONG or c in ("--scm", "--scb", "--shortcutpick", "--idiomas", "--langs")
+    QUIET_UPD = LONG or c in ("--scm", "--scb", "--shortcutpick", "--idiomas", "--langs", "--playlist", "--queue")
+    if c == "--cancel":
+        return cmd_cancel()
+    if c == "--status":
+        return cmd_status()
+    if LONG:
+        long_begin(c)
+    if LONG and c in LONG_MAINT:
+        return long_maint(c, a[1:])
+    if c == "--update-all":
+        return cmd_update_all()
     if c == "--self-update":
         self_update(argv, quiet=False, force=True)
         return
     if c not in ("--scm", "--convert", "--idiomas", "--langs", "--config", "--update", "--update-langs", "--update-modules", "--update-deps", "--version", "-v", "--help", "-h") \
-            and self_update(argv, quiet=LONG or c in ("--scb", "--shortcutpick")):
+            and self_update(argv, quiet=LONG or c in ("--scb", "--shortcutpick", "--playlist", "--queue")):
         return
     if c in ("--idiomas", "--langs", "--scm"):
         NET_LANGS = False
@@ -2849,6 +3242,10 @@ def main(argv):
         return cmd_pick(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "")
     if c == "--convert":
         return cmd_convert(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "")
+    if c == "--playlist":
+        return cmd_playlist(a[1] if len(a) > 1 else "")
+    if c == "--queue":
+        return cmd_queue(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "all", a[3] if len(a) > 3 else "best")
     if c == "--update":
         return cmd_update()
     if c == "--update-langs":
@@ -2874,3 +3271,5 @@ if __name__ == "__main__":
     except Exception as exc:
         print(tr("❌ Error inesperado ({tipo}): {e}", tipo=exc.__class__.__name__, e=clean_err(exc)))
         sys.exit(1)
+    finally:
+        long_end()
