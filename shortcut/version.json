@@ -1,8 +1,8 @@
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/dev/shortcut/DLpy-dev.shortcut",
   "notes": {
-    "es": "Prueba (dev): el script pasa a llamarse dlpy-dev.py (con su propia configuración y carpeta) y, en modo ELC, descarga y conversión van en un solo Execute Long Command. Requiere dlpy-dev.py 0.2.9 (rama dev).",
-    "en": "Test (dev): the script is now dlpy-dev.py (with its own config and folder) and, in ELC mode, download and conversion run in a single Execute Long Command. Requires dlpy-dev.py 0.2.9 (dev branch)."
+    "es": "0.1.8 (dev) + soporte completo de listas con ELC directo (sin segundo Execute Long Command). --scm --long ya trae items; el atajo pregunta preset y selección → --queue. Cancelación, latido, has_list y mantenimiento en ELC. Script 0.3.1.",
+    "en": "0.1.8 (dev) + full playlist support with direct ELC (no second Execute Long Command). --scm --long already returns items; shortcut asks for preset and selection → --queue. Cancel, heartbeat, has_list and maintenance in ELC. Script 0.3.1."
   }
 }
