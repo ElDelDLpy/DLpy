@@ -4,20 +4,19 @@
 #        2) `--shortcutpick <pick> <url> --long --defer` (baja con % real; si el archivo hay que convertirlo NO lo convierte: devuelve
 #        {"dlpy":"convert","ok":true,"need_convert":true,"file_path":...,"file_title":...,"langs":"es,en"} (JSON por stdout, no se manda al atajo); si no, hace etiquetas y «Software de codificacion» y devuelve
 #        {"dlpy":"file","ok":true,"need_convert":false,...}), 3) `--convert <file_path> <langs> --long` (conversion con % real; devuelve {"dlpy":"file",...}). Los modos del atajo
-#        son solo Normal o ELC. --defer ahora tambien funciona con --long.
+#        son solo Normal o ELC: con --long ya no hay limite de 5 s en --scm ni se vuelve por shortcuts://. --long solo tiene efecto dentro de
+#        Execute Long Command (usa `progress`).
+#        NUEVO --convert <archivo> [idiomas]: la parte lenta que sigue a la descarga (comprobar/convertir a Apple, etiquetar audios,
+#        «Software de codificacion») de un archivo ya bajado; con --long devuelve {"dlpy":"file","ok":true,"file_path":...,"file_title":...}
+#        (o ok:false + error); sin --long corre en la terminal y abre el atajo como siempre.
+#        NUEVO --defer: con --long funciona como se describe arriba; sin --long (solo --shortcutpick) baja en la terminal y, SI el archivo
+#        hay que convertirlo para Apple, no lo convierte: manda al atajo {"dlpy":"convert","file_path":...,"file_title":...,"langs":"es,en"}
+#        para que el atajo corra `--convert --long` en Execute Long Command; si no hace falta convertir (o CALLBACK=0) todo sigue igual que antes.
 #        --long: SIEMPRE HAY INDICADOR. En Execute Long Command cada tramo muestra o un porcentaje REAL o un spinner (indeterminado) con su
 #        titulo: analizar el enlace, instalar/actualizar (todo aviso de upd_say), bajar (% real; sin forma de estimar: spinner + MB bajados),
 #        unir pistas, comprobar compatibilidad, convertir (% real de ffmpeg por duracion), etiquetar audios y escribir «Software de
 #        codificacion» (antes estos dos ultimos quedaban en silencio, parados en 99%). Dos ayudas unicas: prog_busy(titulo) = spinner y
 #        prog_pct(n, titulo) = porcentaje; recuerdan el modo y el titulo y no repiten ordenes iguales a `progress`. Sin --long no cambia nada.
-# 0.2.6: LONG COMMAND DESDE EL ATAJO (--scm / --shortcutpick) Y CONVERSION APARTE. El atajo elige el modo (Normal | Long Command): con
-#        --long ya no hay limite de 5 s en --scm ni se vuelve por shortcuts://. NUEVO --convert <archivo> [idiomas]: la parte lenta
-#        que sigue a la descarga (comprobar/convertir a Apple, etiquetar audios, «Software de codificacion») de un archivo ya bajado;
-#        con --long corre en Execute Long Command y devuelve {"dlpy":"file","ok":true,"file_path":...,"file_title":...} (o ok:false +
-#        error), sin --long corre en la terminal y abre el atajo como siempre. NUEVO --defer (solo --shortcutpick sin --long): baja en
-#        la terminal y, SI el archivo hay que convertirlo para Apple, no lo convierte: manda al atajo {"dlpy":"convert","file_path":...,
-#        "file_title":...,"langs":"es,en"} para que el atajo corra `--convert --long` en Execute Long Command; si no hace falta convertir
-#        (o CALLBACK=0) todo sigue igual que antes. --long solo tiene efecto dentro de Execute Long Command (usa `progress`).
 #        Internamente: post_process() reune lo que sigue a la descarga (ensure_apple + etiquetas + software de codificacion) y lo usan
 #        run_pick y --convert; needs_convert() solo mira (probe + veredicto), no convierte.
 # 0.2.5: ARREGLO: «No se pudo instalar yt-dlp» aunque SI se instalaba (a la segunda ejecucion funcionaba). En a-Shell la carpeta
