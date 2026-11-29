@@ -1,23 +1,35 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
-# 0.2.6 dev (sobre la 0.2.6; la autoactualizacion desde Releases NO reemplaza una version «dev»): MODO ELC (Execute Long Command) EN TRES COMANDOS, para que ninguno llegue al timeout: 1) `--scm <url> --long` (analiza),
+# 0.2.9 (dev): UN SOLO LONG COMMAND PARA DESCARGAR Y CONVERTIR. Causa de los timeouts de «Execute Long Command» en pruebas: el avance
+#        llegaba a 100 % a mitad del comando (fin de la descarga) y luego volvia a 0 %; iOS da la tarea por terminada al ver «100 de 100»
+#        y quita el tiempo en segundo plano (el proceso moria a los ~50-200 s). Ahora prog_pct NUNCA pasa de 99 (el 100 % lo pone `--done`
+#        al final) y, sin --defer, descarga y conversion forman una sola curva creciente: descarga 0-55 %, conversion 55-99 % (el titulo
+#        sigue con el % propio de cada etapa). El atajo dev ya no pasa --defer: --shortcutpick --long descarga, comprueba y convierte en
+#        el mismo comando (probado con ffmpeg real 10 min). --defer y --convert siguen existiendo (flujo de tres comandos). VERSION = DEV:
+#        esta version no se actualiza sola desde los Releases de main; el atajo (canal dev) la instala desde la rama dev/script.
+# 0.2.7: --long: TITULO LIMPIO Y TRANSPARENTE en el banner / Dynamic Island de Execute Long Command (iOS 27). Sin spinner, sin
+#        emoji y sin «…»: iOS ya pone el aro y el «N de 100», asi que el titulo solo dice lo esencial y cabe entero (~28 caracteres,
+#        antes salia «Converting to an Apple-com…»): «Analizando enlace», «Descargando · 45% · 3.2 MB/s», «Comprobando archivo»,
+#        «Convirtiendo · 22% · 2:10», «Etiquetando audios». Se refresca como mucho cada ~1 s; si no cabe, se quita el dato extra.
+#        El script no puede pedir que el banner salga minimizado (la accion de Atajos solo admite titulo, N/M o %, --indeterminate
+#        y --done). Las pantallas de terminal conservan sus textos largos y emojis.
+# 0.2.6: MODO ELC (Execute Long Command) EN TRES COMANDOS, para que ninguno llegue al timeout: 1) `--scm <url> --long` (analiza),
 #        2) `--shortcutpick <pick> <url> --long --defer` (baja con % real; si el archivo hay que convertirlo NO lo convierte: devuelve
 #        {"dlpy":"convert","ok":true,"need_convert":true,"file_path":...,"file_title":...,"langs":"es,en"} (JSON por stdout, no se manda al atajo); si no, hace etiquetas y «Software de codificacion» y devuelve
 #        {"dlpy":"file","ok":true,"need_convert":false,...}), 3) `--convert <file_path> <langs> --long` (conversion con % real; devuelve {"dlpy":"file",...}). Los modos del atajo
-#        son solo Normal o ELC. --defer ahora tambien funciona con --long.
+#        son solo Normal o ELC: con --long ya no hay limite de 5 s en --scm ni se vuelve por shortcuts://. --long solo tiene efecto dentro de
+#        Execute Long Command (usa `progress`).
+#        NUEVO --convert <archivo> [idiomas]: la parte lenta que sigue a la descarga (comprobar/convertir a Apple, etiquetar audios,
+#        «Software de codificacion») de un archivo ya bajado; con --long devuelve {"dlpy":"file","ok":true,"file_path":...,"file_title":...}
+#        (o ok:false + error); sin --long corre en la terminal y abre el atajo como siempre.
+#        NUEVO --defer: con --long funciona como se describe arriba; sin --long (solo --shortcutpick) baja en la terminal y, SI el archivo
+#        hay que convertirlo para Apple, no lo convierte: manda al atajo {"dlpy":"convert","file_path":...,"file_title":...,"langs":"es,en"}
+#        para que el atajo corra `--convert --long` en Execute Long Command; si no hace falta convertir (o CALLBACK=0) todo sigue igual que antes.
 #        --long: SIEMPRE HAY INDICADOR. En Execute Long Command cada tramo muestra o un porcentaje REAL o un spinner (indeterminado) con su
 #        titulo: analizar el enlace, instalar/actualizar (todo aviso de upd_say), bajar (% real; sin forma de estimar: spinner + MB bajados),
 #        unir pistas, comprobar compatibilidad, convertir (% real de ffmpeg por duracion), etiquetar audios y escribir «Software de
 #        codificacion» (antes estos dos ultimos quedaban en silencio, parados en 99%). Dos ayudas unicas: prog_busy(titulo) = spinner y
 #        prog_pct(n, titulo) = porcentaje; recuerdan el modo y el titulo y no repiten ordenes iguales a `progress`. Sin --long no cambia nada.
-# 0.2.6: LONG COMMAND DESDE EL ATAJO (--scm / --shortcutpick) Y CONVERSION APARTE. El atajo elige el modo (Normal | Long Command): con
-#        --long ya no hay limite de 5 s en --scm ni se vuelve por shortcuts://. NUEVO --convert <archivo> [idiomas]: la parte lenta
-#        que sigue a la descarga (comprobar/convertir a Apple, etiquetar audios, «Software de codificacion») de un archivo ya bajado;
-#        con --long corre en Execute Long Command y devuelve {"dlpy":"file","ok":true,"file_path":...,"file_title":...} (o ok:false +
-#        error), sin --long corre en la terminal y abre el atajo como siempre. NUEVO --defer (solo --shortcutpick sin --long): baja en
-#        la terminal y, SI el archivo hay que convertirlo para Apple, no lo convierte: manda al atajo {"dlpy":"convert","file_path":...,
-#        "file_title":...,"langs":"es,en"} para que el atajo corra `--convert --long` en Execute Long Command; si no hace falta convertir
-#        (o CALLBACK=0) todo sigue igual que antes. --long solo tiene efecto dentro de Execute Long Command (usa `progress`).
 #        Internamente: post_process() reune lo que sigue a la descarga (ensure_apple + etiquetas + software de codificacion) y lo usan
 #        run_pick y --convert; needs_convert() solo mira (probe + veredicto), no convierte.
 # 0.2.5: ARREGLO: «No se pudo instalar yt-dlp» aunque SI se instalaba (a la segunda ejecucion funcionaba). En a-Shell la carpeta
@@ -136,13 +148,14 @@ import importlib.util
 import subprocess
 import urllib.parse
 
-VERSION = "0.2.6 dev"
+VERSION = "0.2.9"
+DEV = True              # rama dev: no se actualiza sola desde los Releases (que son de main); el atajo la instala desde dev/script
 
 START = time.time()     # para el limite de tiempo de --scm
 LONG = False            # --long: salida JSON unica + avance con `progress` (Execute Long Command)
 DEFER = False           # --defer (con --shortcutpick): si hay que convertir a Apple, avisa al atajo ({"dlpy":"convert"}) en vez de convertir aqui
 _OUT = sys.stdout       # salida real: en --long el resto de prints se descarta y solo se emite el JSON final
-_PG = {"trk": {}, "exp": {}, "n": 1, "dur": None, "last": 0.0, "pct": 0, "ind": False, "emitted": False, "title": None, "mode": None, "shown": -1}
+_PG = {"trk": {}, "exp": {}, "n": 1, "dur": None, "last": 0.0, "pct": 0, "ind": False, "emitted": False, "title": None, "mode": None, "shown": -1, "lo": 0, "hi": 99}
 SCM_LIMIT = 5.0         # segundos maximos de --scm; si no alcanza, el atajo usa --scb
 APPLE = "\uf8ff"        #  (logo de Apple; se ve en iOS/macOS) = reproducible de forma nativa
 
@@ -590,6 +603,7 @@ def prog_busy(title=None):
     """--long: spinner (indeterminado) con titulo. No repite ordenes iguales."""
     if not LONG:
         return
+    title = clean_title(title) if title is not None else None
     if title is not None and title != _PG["title"]:
         _PG["title"] = title
         prog("--title", title)
@@ -598,11 +612,17 @@ def prog_busy(title=None):
         prog("--indeterminate")
 
 
+def pg_range(lo, hi):
+    """--long: tramo del aro de iOS (0-99) que ocupa lo que viene. Un solo comando = una sola curva creciente: descarga 0-55, conversion 55-99."""
+    _PG["lo"], _PG["hi"] = lo, hi
+
+
 def prog_pct(pct, title=None):
     """--long: porcentaje real 0-100 con titulo. No repite ordenes iguales."""
     if not LONG:
         return
-    pct = max(0, min(100, int(pct)))
+    pct = max(0, min(99, int(_PG["lo"] + (_PG["hi"] - _PG["lo"]) * max(0, min(100, pct)) / 100.0)))    # nunca 100: iOS da la tarea por terminada y quita el tiempo en segundo plano (solo --done)
+    title = clean_title(title) if title is not None else None
     if title is not None and title != _PG["title"]:
         _PG["title"] = title
         prog("--title", title)
@@ -610,6 +630,20 @@ def prog_pct(pct, title=None):
         _PG["mode"], _PG["shown"] = "pct", pct
         prog("%d%%" % pct)
 
+
+def clean_title(t):
+    """--long: titulo limpio para el banner de iOS (sin emoji inicial ni «…»; el aro y el «N de 100» ya los pone iOS)."""
+    t = (t or "").strip()
+    head, _, rest = t.partition(" ")
+    if rest and not head[:1].isalnum():
+        t = rest
+    return t.rstrip("…").strip()
+
+
+def live_title(label, pct=None, extra=""):
+    """--long: «Nombre · 45% · dato». iOS corta el titulo a ~28 caracteres: si no cabe se quita `extra`."""
+    t = clean_title(label) + ((" · %d%%" % int(pct)) if pct is not None else "")
+    return t + " · " + extra if extra and len(t + " · " + extra) <= 28 else t
 
 def est_size(f, dur=None):
     """Bytes esperados de una pista segun su dict de formato (0 si no se puede estimar)."""
@@ -678,11 +712,12 @@ def long_hook(d):
     else:
         return
     pct = long_pct()
+    spd = d.get("speed")
     if pct is None:           # sin forma de estimar: indeterminado, con los MB bajados en el titulo
-        prog_busy(tr("⬇️ Descargando…") + " " + fmt_size(sum(x["done"] for x in _PG["trk"].values())))
-    elif pct > _PG["pct"]:
-        _PG["pct"] = pct
-        prog_pct(pct, tr("⬇️ Descargando…"))
+        prog_busy(live_title(tr("⬇️ Descargando…"), None, fmt_size(sum(x["done"] for x in _PG["trk"].values()))))
+    else:
+        _PG["pct"] = max(pct, _PG["pct"])
+        prog_pct(_PG["pct"], live_title(tr("⬇️ Descargando…"), _PG["pct"], (fmt_size(spd) + "/s") if spd else ""))
 
 
 def long_pp_hook(d):
@@ -1610,8 +1645,8 @@ def update_due(set_next=None):
 def fetch_update():
     """(consultado, version, codigo): consultado=False si no se pudo hablar con GitHub; version/codigo solo si hay un Release MAS NUEVO
     y verificado (sha256, compila, #!dlpy.py y VERSION igual a la del tag)."""
-    if "dev" in VERSION:        # una version «dev» nunca se reemplaza por un Release (se instala a mano desde la rama dev)
-        return True, None, None
+    if DEV:
+        return True, None, None          # dev: sin autoactualizacion desde Releases (main)
     try:
         rel = json.loads(http_get("https://api.github.com/repos/%s/releases/latest" % REPO, 5).decode("utf-8"))
         tag = str(rel["tag_name"])
@@ -1981,7 +2016,7 @@ def ensure_tool_tag(path):
     try:
         if not tool_args(path) or not os.path.exists(path) or CFG["FFMPEG"].lower() in ("no", "0", "false"):
             return True, ""
-        label = tr("🔖 Escribiendo DLpy en el archivo…")
+        label = tr("🔖 Etiquetando archivo…")
         prog_busy(label)
         if read_tool_tag(path) == tool_tag():
             return True, ""
@@ -2020,7 +2055,7 @@ def tag_audio_tracks(path, labels):
                      "-metadata:s:a:%d" % i, "handler_name=%s" % (lab or "Audio %d" % (i + 1))]
     args += tool_args(tmp)
     args.append(tmp)
-    ok, err = run_copy(args, tmp, path, tr("🏷️ Etiquetando pistas de audio…"))
+    ok, err = run_copy(args, tmp, path, tr("🏷️ Etiquetando audios…"))
     if ok:
         os.replace(tmp, path)
         return True, ""
@@ -2288,8 +2323,8 @@ def run_conv(args, out, dur=None, show=False, ui=None, label=None):
                 pass
         ok, e2 = run_ffmpeg(args, out)
         return ok, e2 or clean_err(e)
-    t0, tick, last_pct, width = time.time(), 0, -1, 0
-    label = label or tr("🔄 Convirtiendo a un formato compatible con Apple…")
+    t0, tick, last_pct, width, last_t = time.time(), 0, -1, 0, 0.0
+    label = label or tr("🔄 Convirtiendo…")
     try:
         while proc.poll() is None:
             secs, speed, size = _read_progress(pfile)
@@ -2301,18 +2336,21 @@ def run_conv(args, out, dur=None, show=False, ui=None, label=None):
                     info += "  %.1fx  ETA %s" % (speed, fmt_dur(max(0, (dur - secs) / speed)))
                 if size:
                     info += "  " + fmt_size(size)
-                if LONG and int(pct) != last_pct:
-                    last_pct = int(pct)
-                    prog_pct(last_pct, label)
+                if LONG and time.time() - last_t >= 1.0:
+                    last_pct, last_t = int(pct), time.time()
+                    eta = fmt_dur(max(0, (dur - secs) / speed)) if speed else ""
+                    prog_pct(last_pct, live_title(label, last_pct, eta))
                 ui_conv(ui, "progress", pct)
             elif secs is not None:
                 info = "t=%s%s" % (fmt_dur(secs), ("  %.1fx" % speed) if speed else "")
-                if LONG:
-                    prog_busy(label)       # sin duracion no hay %: spinner
+                if LONG and time.time() - last_t >= 1.0:
+                    last_t = time.time()
+                    prog_busy(live_title(label, None, fmt_dur(secs)))      # sin duracion no hay %: indeterminado + tiempo
             else:
                 info = tr("iniciando…") + " %ds" % int(time.time() - t0)
-                if LONG:
-                    prog_busy(label)
+                if LONG and time.time() - last_t >= 1.0:
+                    last_t = time.time()
+                    prog_busy(live_title(label))
             if show:
                 line = "\r%s %s   " % (SPIN[tick % len(SPIN)], info)
                 width = max(width, len(line))
@@ -2423,7 +2461,7 @@ def ensure_apple(path, quiet=False, ui=None):
         return path, tr("⚠️ No se pudo comprobar la compatibilidad con Apple: ffmpeg está desactivado.")
     if not quiet:
         print(tr("🍎 Comprobando compatibilidad con Apple…"))
-    prog_busy(tr("🍎 Comprobando compatibilidad con Apple…"))
+    prog_busy(tr("🍎 Comprobando archivo…"))
     try:
         streams = probe_streams(path)
         if not streams:
@@ -2433,7 +2471,7 @@ def ensure_apple(path, quiet=False, ui=None):
             return path, ""
         if not quiet:
             print(tr("🔄 Convirtiendo a un formato compatible con Apple…"))
-        prog_busy(tr("🔄 Convirtiendo a un formato compatible con Apple…"))
+        prog_busy(tr("🔄 Convirtiendo…"))
         new, err = apple_convert(path, streams, plan, show=not quiet and not LONG, ui=ui)
         if err:
             return path, tr("⚠️ No se pudo convertir a un formato compatible con Apple: {e}", e=err)
@@ -2505,17 +2543,21 @@ def run_pick(yt, url, v, a="", x=""):
             by = formats_by_id(yt, url)
         if LONG:
             long_plan(by, fmt)
+            if not DEFER:
+                pg_range(0, 55)          # un solo long command: la descarga ocupa el primer tramo del aro
         merge = "mp4" if audio_only else pick_container(by, fmt, CFG["MERGE"])
         path, _ = download(yt, url, fmt, merge, multi, audio_only, audio_fmt=CFG["AUDIO"],
                            cache_h=cache_hours(), dup=CFG["DUP"], ui=ui)
         langs = [(by.get(i) or {}).get("language") or "" for i in [a] + x.split("+") if i] if multi else None
         if DEFER and (LONG or CFG["CALLBACK"] == "1"):
             if LONG:
-                prog_busy(tr("🍎 Comprobando compatibilidad con Apple…"))
+                prog_busy(tr("🍎 Comprobando archivo…"))
             if needs_convert(path):
                 if ui:
                     ui.end(ok=True, send=True)
                 return handoff_convert(path, langs)    # el atajo sigue con --convert --long (la conversion es lo lento)
+        if LONG and not DEFER:
+            pg_range(55, 99)             # ...y la conversion (si hace falta) el resto, sin pasar de 99
         # siempre: ni la lista ni MERGE garantizan que el archivo sirva en Apple
         path, apple_warn, tag_err, tool_err = post_process(path, langs, quiet=bool(ui), ui=ui)
     except KeyboardInterrupt:
