@@ -1,8 +1,8 @@
 {
-  "version": "0.1.5",
+  "version": "0.1.6",
   "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
   "notes": {
-    "es": "Beta simplificada (Normal/ELC directo desde Configuración; el aviso de conversión solo ofrece «Entendido» y «No volver a mostrar»). Nuevo: sugerencia para activar ELC si tu sistema es compatible, y frecuencia de actualización «cada vez que se abra».",
-    "en": "Simplified beta (Normal/ELC straight from Settings; the conversion notice only offers “Got it” and “Don't show again”). New: a suggestion to turn on ELC when your system supports it, and an update frequency of “every time it opens”."
+    "es": "Nuevo aviso «Todo al día» cuando buscas actualizaciones y no hay nada nuevo. La bandera del inglés ahora es 🇺🇸.",
+    "en": "New “Up to date” notice when you check for updates and nothing new is found. The English flag is now 🇺🇸."
   }
 }
