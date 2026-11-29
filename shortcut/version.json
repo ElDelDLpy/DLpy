@@ -1,7 +1,7 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "notes": {
-    "es": "Configuración unificada en config.txt, soporte de idiomas (es/en) y refresco del idioma al buscar actualizaciones.",
-    "en": "Unified settings in config.txt, language support (es/en) and language pack refresh during update checks."
+    "es": "Atajo optimizado (menos acciones) y se quita «Verificar a-Shell mini» de Configuración; la verificación inicial se mantiene.",
+    "en": "Optimized shortcut (fewer actions) and “Verify a-Shell mini” removed from Settings; the initial check stays."
   }
 }
