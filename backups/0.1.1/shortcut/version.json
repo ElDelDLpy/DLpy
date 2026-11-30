@@ -1,4 +1,0 @@
-{
-  "version": "0.1.1",
-  "notes": "✨ Novedades 0.1.1\n🛠️ Corrige el error «No se pudo abrir el archivo ashell.txt» al abrir por primera vez\n⚙️ Nuevas opciones en Configuración: 🔔 Aviso previo · 🌿 Canal · 📂 Al terminar · 🛠️ Reinstalar dlpy.py · ♻️ Restablecer\n⏱️ La frecuencia de búsqueda ahora está en el submenú «Frecuencia»\n📦 El menú principal y Configuración muestran la versión\n🐍 No ofrece actualizar dlpy.py si no puede leer la versión remota"
-}
