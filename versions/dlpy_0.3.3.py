@@ -1,12 +1,9 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
-# 0.3.3: ELC: ARREGLO DEL «ERROR DESCONOCIDO» AL ANALIZAR LISTAS (`--scm --long`). Causas: (1) la lista se leia DOS veces (analyze + playlist_items) y en
-#        todo ese rato solo se habia mandado un `progress --indeterminate`: iOS cancela un Execute Long Command que no avanza y el atajo recibia salida vacia;
-#        ahora se reutiliza la extraccion ya hecha y, mientras yt-dlp trabaja, hay un LATIDO (`progress` con % creciente que nunca baja ni llega a 100 +
-#        tiempo transcurrido en el titulo). (2) si la segunda lectura fallaba se tragaba el error y salia un use_scb sin labels (en ELC el atajo no sabe
-#        abrir la consola): ahora devuelve {"ok":false,"error":...} con el motivo. (3) long_scm captura tambien BaseException y el mensaje final ya no es «?».
-#        (4) el JSON de `--scm --long` ahora es ASCII puro (como emit_long): 500 titulos con caracteres raros no se mezclan con el filtrado de ANSI de a-Shell.
-#        (5) `progress --done` antes de la salida final de `--scm --long`, igual que --playlist.
+# 0.3.3: TAPTIC ENGINE (apagado por defecto). Nueva clave HAPTICS (0/1, por defecto 0): si es 1, DLpy vibra SOLO (nunca suena) en cada etapa:
+#        analizar (scan), lista lista (ready), descargar (down), convertir (conv), terminado (done) y error (error). Core Haptics con patrones .ahap
+#        propios (dlpy_files/_haptics/) y respaldo de haptica de sistema. Se enciende/apaga desde el menu Beta del atajo («📳 Taptic Engine») o con
+#        `--haptics on|off|toggle|status|test` / `--config HAPTICS=1`. Con HAPTICS=0 no carga nada ni crea carpetas. Si falla, DLpy sigue igual.
 # 0.3.2: LISTA DE FORMATOS: « ❔» cuando el codec no se informa. Facebook (sd/hd) e Instagram (idN) llegan de yt-dlp sin vcodec/acodec (salian como
 #        «video · mp4 · ? · 🔊» sin manzana). Si el formato es mp4/m4v/mov, no trae vcodec y su audio es desconocido o nativo de Apple, la lista marca « ❔»
 #        (probablemente H.264/AAC, sin confirmar) en vez de nada; « » sigue siendo solo lo seguro. Se ordena entre lo seguro y lo no compatible cuando
@@ -201,6 +198,7 @@ DEFAULTS = {
     "DEPS": "pip,yt-dlp",  # paquetes de pip que la revision semanal mantiene al dia (separados por coma)
     "TOOLTAG": "1",      # 1 = escribir «DLpy <version>» en el «Software de codificación» del mp4/m4v/m4a final | 0 = no
     "UPDATE": "1",       # 1 = al abrir, buscar cada semana un Release nuevo de dlpy.py (y poner al dia sus modulos, dependencias e idiomas) | 0 = no
+    "HAPTICS": "0",      # 0 = sin vibracion (por defecto) | 1 = Taptic Engine en cada etapa (analizar, bajar, convertir, listo, error)
     "ANIM": "0",         # 0 = barra simple (por defecto) | 1 = animaciones de la escena si existe dlpy_anim.py (terminal con color)
 }
 
@@ -518,7 +516,7 @@ def remote_langs():
 CHOICES = {
     "MERGE": {"auto", "mp4", "mkv"}, "AUDIO": {"native", "mp3", "m4a"},
     "FFMPEG": {"auto", "yes", "no"}, "CALLBACK": {"0", "1"}, "DUP": {"new", "replace"},
-    "PATH": {"abs", "home", "rel"}, "ANIM": {"0", "1"}, "UPDATE": {"0", "1"}, "TOOLTAG": {"0", "1"},
+    "PATH": {"abs", "home", "rel"}, "ANIM": {"0", "1"}, "HAPTICS": {"0", "1"}, "UPDATE": {"0", "1"}, "TOOLTAG": {"0", "1"},
 }
 
 
@@ -579,6 +577,243 @@ def save_cfg():
 
 
 CFG = load_cfg()
+
+
+# ------------------------------------------------------- Taptic Engine (apagado por defecto)
+# HAPTICS=1 (menu Beta del atajo o `--haptics on`): vibra SOLO (nunca suena) en cada etapa. Por defecto 0 = no hace nada.
+# scan = analizando, ready = lista lista, down = descargando, conv = convirtiendo, done = terminado, error = error.
+# 1) Core Haptics (ctypes + patrones .ahap propios en dlpy_files/_haptics/, motor "solo haptica": no crea audio ni toca la
+#    sesion de audio, asi que no pausa la musica). 2) Respaldo: haptica de sistema por AudioServices (1519 peek, 1520 pop,
+#    1521 nope: vibraciones puras). Todo es opcional: si algo falla, DLpy sigue como si nada.
+# ("t", tiempo, intensidad, nitidez) = golpe seco; ("c", tiempo, duracion, intensidad, nitidez, curva_int[, curva_nit]) = continuo.
+AHAP_DEF = dict(
+    scan=[("t", 0, .80, .86), ("t", .052, .52, .95)],
+    ready=[("t", 0, .58, .60), ("t", .066, .92, .82)],
+    down=[("t", 0, .78, .50),
+          ("c", .012, .150, .42, .22, [(0, .55), (.055, 1), (.150, 0)])],
+    conv=[("t", 0, .66, .56), ("t", .066, .92, .78)],
+    done=[("t", 0, .62, .56), ("t", .115, 1.0, .86),
+          ("c", .121, .170, .50, .20, [(0, 1), (.065, .55), (.170, 0)], [(0, .25), (.170, -.20)])],
+    error=[("t", 0, .86, .78), ("t", .075, .80, .70), ("t", .155, .76, .60), ("t", .260, 1.0, .28),
+           ("c", .262, .120, 1.0, .12, [(0, 1), (.120, 0)])],
+)
+HAPTIC_SYS = dict(scan=(1519, 1519), ready=(1520, 1519), down=(1519,), conv=(1519, 1519),
+                  done=(1520, 1519), error=(1521, 1519))
+_hc = {}   # estado de Core Haptics (motor, runtime ObjC, motivo del fallo)
+_sy = {}   # CoreFoundation / AudioToolbox, cargados solo cuando hacen falta
+_FW = "/System/Library/Frameworks/%s.framework/%s"
+
+
+def haptics_on():
+    return CFG.get("HAPTICS") == "1"
+
+
+def _ahap(kind):
+    """Diccionario AHAP (JSON de Core Haptics) del proceso `kind`."""
+    r = lambda x: round(float(x), 4)
+    pat = []
+    for ev in AHAP_DEF[kind]:
+        if ev[0] == "t":
+            _, t0, i, s = ev
+            pat.append({"Event": {"Time": r(t0), "EventType": "HapticTransient", "EventParameters": [
+                {"ParameterID": "HapticIntensity", "ParameterValue": r(i)},
+                {"ParameterID": "HapticSharpness", "ParameterValue": r(s)}]}})
+        else:
+            t0, d, i, s, ci = ev[1:6]
+            cs = ev[6] if len(ev) > 6 else None
+            pat.append({"Event": {"Time": r(t0), "EventType": "HapticContinuous", "EventDuration": r(d),
+                                  "EventParameters": [
+                {"ParameterID": "HapticIntensity", "ParameterValue": r(i)},
+                {"ParameterID": "HapticSharpness", "ParameterValue": r(s)}]}})
+            for pid, cv in (("HapticIntensityControl", ci), ("HapticSharpnessControl", cs)):
+                if cv:
+                    pat.append({"ParameterCurve": {"ParameterID": pid, "Time": r(t0),
+                                "ParameterCurveControlPoints": [{"Time": r(a), "ParameterValue": r(b)} for a, b in cv]}})
+    return {"Version": 1.0,
+            "Metadata": {"Project": "DLpy", "Created": "DLpy", "Description": "DLpy " + kind},
+            "Pattern": pat}
+
+
+def _hdur(kind):
+    """Segundos que dura el patron (calculado del propio patron)."""
+    end = 0.0
+    for ev in AHAP_DEF[kind]:
+        end = max(end, ev[1] + (ev[2] if ev[0] == "c" else .01))
+    return end
+
+
+def _cf():
+    """CoreFoundation (solo para crear el NSURL del .ahap)."""
+    if "cf" not in _sy:
+        import ctypes as c
+        cf = c.CDLL(_FW % ("CoreFoundation", "CoreFoundation"))
+        cf.CFURLCreateFromFileSystemRepresentation.restype = c.c_void_p
+        cf.CFURLCreateFromFileSystemRepresentation.argtypes = [c.c_void_p, c.c_char_p, c.c_long, c.c_ubyte]
+        cf.CFRelease.argtypes = [c.c_void_p]
+        cf.CFRelease.restype = None
+        _sy["cf"] = cf
+    return _sy["cf"]
+
+
+def _at():
+    """AudioToolbox (solo para la haptica de sistema de respaldo)."""
+    if "at" not in _sy:
+        import ctypes as c
+        at = c.CDLL(_FW % ("AudioToolbox", "AudioToolbox"))
+        at.AudioServicesPlaySystemSound.argtypes = [c.c_uint32]
+        at.AudioServicesPlaySystemSound.restype = None
+        _sy["at"] = at
+    return _sy["at"]
+
+
+def _engine():
+    """CHHapticEngine solo-haptica, creado y arrancado una vez por proceso (via runtime de Objective-C).
+    Lanza OSError si el dispositivo no tiene Taptic Engine."""
+    if _hc.get("eng"):
+        return _hc
+    if _hc.get("why"):
+        raise OSError(_hc["why"])
+    try:
+        import ctypes as c
+        c.CDLL(_FW % ("CoreHaptics", "CoreHaptics"))
+        try:
+            oc = c.CDLL("/usr/lib/libobjc.A.dylib")
+        except OSError:
+            oc = c.CDLL(None)
+        oc.objc_getClass.restype = c.c_void_p
+        oc.objc_getClass.argtypes = [c.c_char_p]
+        oc.sel_registerName.restype = c.c_void_p
+        oc.sel_registerName.argtypes = [c.c_char_p]
+
+        def send(res, *args):  # objc_msgSend con el prototipo exacto de cada llamada
+            return c.CFUNCTYPE(res, c.c_void_p, c.c_void_p, *args)(("objc_msgSend", oc))
+
+        def sel(n):
+            return oc.sel_registerName(n.encode())
+
+        def has(obj, name):  # evita "unrecognized selector", que abortaria todo a-Shell
+            return bool(send(c.c_bool, c.c_void_p)(obj, sel("respondsToSelector:"), sel(name)))
+
+        cls = oc.objc_getClass(b"CHHapticEngine")
+        if not cls:
+            raise OSError("CHHapticEngine no existe")
+        caps = send(c.c_void_p)(cls, sel("capabilitiesForHardware"))
+        if not send(c.c_bool)(caps, sel("supportsHaptics")):
+            raise OSError("este dispositivo no tiene Taptic Engine")
+        err = c.c_void_p(0)
+        eng = send(c.c_void_p, c.POINTER(c.c_void_p))(
+            send(c.c_void_p)(cls, sel("alloc")), sel("initAndReturnError:"), c.byref(err))
+        if not eng:
+            raise OSError("no se pudo crear CHHapticEngine")
+        # Solo vibracion: sin recursos de audio ni tocar la sesion de audio de a-Shell (no pausa la musica del usuario).
+        for name in ("setPlaysHapticsOnly:", "setIsMutedForAudio:", "setAutoShutdownEnabled:"):
+            if has(eng, name):
+                send(None, c.c_bool)(eng, sel(name), True)
+        send(c.c_bool, c.POINTER(c.c_void_p))(eng, sel("startAndReturnError:"), c.byref(err))  # calentar
+        _hc.update(c=c, send=send, sel=sel, eng=eng, done=set())
+    except Exception as e:
+        _hc["why"] = str(e) or type(e).__name__
+        raise
+    return _hc
+
+
+def _haptic(kind):
+    """Toca el patron AHAP de `kind` en el Taptic Engine. True si Core Haptics lo acepto."""
+    for _ in range(2):  # 2.o intento con un motor nuevo si el sistema paro el anterior
+        try:
+            h = _engine()
+            hdir = os.path.join(base_dir(), "_haptics")
+            os.makedirs(hdir, exist_ok=True)
+            path = os.path.join(hdir, kind + ".ahap")
+            if kind not in h["done"]:
+                data = json.dumps(_ahap(kind), indent=1)
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        same = f.read() == data
+                except OSError:
+                    same = False
+                if not same:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(data)
+                h["done"].add(kind)
+            c, send, sel, eng = h["c"], h["send"], h["sel"], h["eng"]
+            cf = _cf()
+            raw = path.encode("utf-8")
+            url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), 0)
+            try:
+                err = c.c_void_p(0)
+                ok = send(c.c_bool, c.POINTER(c.c_void_p))(eng, sel("startAndReturnError:"), c.byref(err))
+                ok = ok and send(c.c_bool, c.c_void_p, c.POINTER(c.c_void_p))(
+                    eng, sel("playPatternFromURL:error:"), url, c.byref(err))
+            finally:
+                cf.CFRelease(url)
+            if ok:
+                return True
+            _hc.pop("eng", None)  # motor parado (p. ej. app suspendida): se recrea
+        except Exception:
+            return False
+    return False
+
+
+def buzz(kind, wait=False, force=False):
+    """Vibra con el patron de `kind` (nunca suena). wait=True espera a que termine (para el ultimo aviso antes de salir).
+    Devuelve "taptic", "sistema" o None. No hace nada con HAPTICS=0 (por defecto), salvo force=True. Nunca lanza."""
+    try:
+        if not force and not haptics_on():
+            return None
+        used, spent = None, 0.0
+        if _haptic(kind):
+            used = "taptic"
+        else:  # respaldo: haptica de sistema
+            try:
+                at = _at()
+                for i, hid in enumerate(HAPTIC_SYS[kind]):
+                    if i:
+                        time.sleep(.075)
+                    at.AudioServicesPlaySystemSound(hid)
+                spent = .075 * (len(HAPTIC_SYS[kind]) - 1)
+                used = "sistema"
+            except Exception:
+                pass
+        if wait and used:
+            time.sleep(max(0.0, _hdur(kind) + .03 - spent))
+        return used
+    except Exception:
+        return None
+
+
+def cmd_haptics(arg=""):
+    """--haptics [on|off|toggle|status|test]: enciende/apaga el Taptic Engine (se guarda en HAPTICS) y avisa el estado."""
+    arg = (arg or "status").strip().lower()
+    if arg in ("test", "probar"):
+        names = {"taptic": tr("Taptic Engine (Core Haptics)"), "sistema": tr("háptica de sistema (respaldo)")}
+        for k in AHAP_DEF:
+            print("%-6s %s" % (k, names.get(buzz(k, True, True), tr("SIN vibración"))))
+            time.sleep(.5)
+        if _hc.get("why"):
+            print("Core Haptics: " + _hc["why"])
+        return
+    if arg in ("on", "1", "si", "sí", "yes"):
+        new = "1"
+    elif arg in ("off", "0", "no"):
+        new = "0"
+    elif arg == "toggle":
+        new = "0" if haptics_on() else "1"
+    elif arg == "status":
+        new = CFG.get("HAPTICS", "0")
+    else:
+        print(tr("⚠️ Valor no válido para {k}: {v}", k="HAPTICS", v=arg))
+        return
+    if new != CFG.get("HAPTICS"):
+        CFG["HAPTICS"] = new
+        if not save_cfg():
+            print(tr("⚠️ No se pudo guardar la configuración."))
+    if new == "1":
+        print(tr("📳 Taptic Engine: activado"))
+        if arg != "status" and not buzz("ready", True, True):
+            print(tr("⚠️ Este dispositivo no tiene Taptic Engine."))
+    else:
+        print(tr("📴 Taptic Engine: desactivado"))
 
 
 # ---------------------------------------------------------------- utilidades
@@ -657,30 +892,6 @@ def prog_pct(pct, title=None):
     if _PG["mode"] != "pct" or pct != _PG["shown"]:
         _PG["mode"], _PG["shown"] = "pct", pct
         prog("%d%%" % pct)
-
-
-_BEAT = {"t0": None, "last": 0.0, "label": ""}
-
-
-def beat_start(label):
-    """--long: arranca el latido del analisis (iOS cancela un Execute Long Command que lleva mucho sin avanzar)."""
-    _BEAT["t0"], _BEAT["last"], _BEAT["label"] = time.time(), 0.0, label
-
-
-def beat():
-    """--long: cada ~2 s manda un % creciente (curva que se acerca a 90 y nunca baja ni llega a 100) y el tiempo transcurrido en el titulo.
-    Se llama desde el logger de yt-dlp (sin hilos: en a-Shell daban segmentation fault)."""
-    if not LONG or _BEAT["t0"] is None:
-        return
-    now = time.time()
-    if now - _BEAT["last"] < 2.0:
-        return
-    _BEAT["last"] = now
-    el = now - _BEAT["t0"]
-    try:
-        prog_pct(int(90 * (1 - 2.718281828 ** (-el / 40.0))), live_title(_BEAT["label"], None, "%d:%02d" % (el // 60, el % 60)))
-    except Exception:
-        pass
 
 
 def clean_title(t):
@@ -783,6 +994,10 @@ def emit_long(**d):
     o = {"dlpy": "file"}
     o.update(d)
     upd_attach(o)
+    if o.get("ok") is False:
+        buzz("error", True)
+    elif o.get("dlpy") == "file":
+        buzz("done", True)
     _PG["emitted"] = True
     _OUT.write(json.dumps(o, ensure_ascii=True, separators=(",", ":")) + "\n")
     _OUT.flush()
@@ -852,7 +1067,6 @@ class _Log:
         # yt-dlp manda aqui cada paso ("Downloading webpage"...): sirve para cortar sin hilos ni os._exit
         if self.deadline is not None and time.time() > self.deadline:
             raise _Deadline()
-        beat()
 
     info = warning = error = debug
 
@@ -1487,6 +1701,7 @@ def anim_ui(url, fmt, audio_only):
 def download(yt, url, fmt, merge="mp4", multi=False, audio_only=False, show=True,
              audio_fmt="native", cache_h=24.0, dup="new", ui=None, frags=None):
     """frags: fragmentos simultaneos en HLS/DASH (None = clave FRAGS). ui: AnimUI opcional (lo cierra quien lo creo); si no arranca la escena, se usa la barra simple."""
+    buzz("down")
     sweep_cache(cache_h)
     outdir = work_dir(url)
     last = [0.0]
@@ -1579,6 +1794,7 @@ def open_shortcut(path):
 
 
 def finish(path):
+    buzz("done", True)
     print(tr("✅ Listo"))
     print(tr("📁 Guardado en: {p}", p=path))
     open_shortcut(path)
@@ -1629,6 +1845,7 @@ def cmd_config(args):
                  ("CACHE_H", tr("Horas de caché de pistas (0 = sin caché)")),
                  ("PATH", tr("Ruta enviada al atajo (abs/home/rel)")),
                  ("ANIM", tr("Animaciones (1/0)")),
+                 ("HAPTICS", tr("Taptic Engine (1/0)")),
                  ("DEPS", tr("Dependencias de pip al día (separadas por coma)")),
                  ("TOOLTAG", tr("Escribir DLpy en el software de codificación (1/0)")),
                  ("UPDATE", tr("Buscar actualización de DLpy cada semana (1/0)"))]
@@ -1825,24 +2042,21 @@ def analyze(yt, url, sock, vmax=60, tmax=20, deadline=None, apple_first=False):
     Con `deadline` lanza _Deadline si se pasa de ese instante.
     Listas: con --long (ELC) ya trae title/count/labels para que el atajo muestre la selección directo
     sin un segundo --playlist; sin --long solo avisa use_scb (el atajo o terminal se encargan)."""
+    buzz("scan")
     info = extract(yt, url, sock, deadline)
     if not info:
         return {"ok": False, "error": tr("No se encontraron formatos descargables.")}, None
     if is_playlist(info):
         res = {"ok": True, "use_scb": True, "reason": "playlist"}
         if LONG:
-            # En ELC el atajo no abre la consola: o trae labels, o un error claro (antes un use_scb vacio daba «error desconocido»).
-            _BEAT["label"] = tr("🔎 Analizando lista…")
-            items, err = [], None
+            # Misma lógica que playlist_items: extracción plana completa (aunque el enlace traiga ?list=)
             try:
-                info2, items = playlist_items(yt, url, info)      # reutiliza la extraccion de arriba (una sola lectura)
+                info2, items = playlist_items(yt, url)
                 info = info2 or info
-            except Exception as e:
-                err = clean_err(e)
-            if not items:
-                return {"ok": False, "error": tr("No se pudo leer la lista: {e}", e=err) if err
-                        else tr("El enlace no es una lista con elementos descargables.")}, info
-            res.update(playlist_fields(info, items))
+            except Exception:
+                items = []
+            if items:       # sin elementos descargables se queda como use_scb simple (el atajo abre la consola)
+                res.update(playlist_fields(info, items))
         return res, info
     if info.get("is_live"):
         return {"ok": False, "error": tr("Las transmisiones en vivo no se pueden descargar.")}, info
@@ -1884,11 +2098,10 @@ def long_scm(url):
         d2 = {"dlpy": "shortcutmode"}
         d2.update(d)
         upd_attach(d2)
-        line = json.dumps(d2, ensure_ascii=True, separators=(",", ":")) + "\n"     # ASCII puro, como emit_long
-        prog("--done")
-        _OUT.write(line)
-        _OUT.flush()
+        buzz("error" if not d.get("ok") else "ready", True)
         _PG["emitted"] = True
+        _OUT.write(json.dumps(d2, ensure_ascii=False, separators=(",", ":")) + "\n")
+        _OUT.flush()
 
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
@@ -1900,7 +2113,6 @@ def long_scm(url):
             if yt is None:
                 return out({"ok": False, "error": tr("No se pudo instalar yt-dlp. Revisa tu conexión.")})
             prog_busy(tr("🔎 Analizando enlace…"))
-            beat_start(tr("🔎 Analizando enlace…"))
             res = analyze(yt, url, 25, vmax=None, tmax=None, apple_first=True)[0]
             li = list_url_of(url)
             if li and res.get("ok") and not res.get("use_scb"):      # video con ?list=: el atajo pregunta si bajar solo el video o toda la lista
@@ -1908,11 +2120,9 @@ def long_scm(url):
             return out(res)
     except Exception as e:
         out({"ok": False, "error": tr("No se pudo leer el enlace: {e}", e=clean_err(e))})
-    except BaseException as e:       # p. ej. _Deadline, SystemExit: el atajo siempre recibe un JSON con el motivo
-        out({"ok": False, "error": tr("Se interrumpió el análisis ({e}).", e=e.__class__.__name__)})
     finally:
         if not _PG["emitted"]:
-            out({"ok": False, "error": tr("El análisis terminó sin respuesta.")})
+            out({"ok": False, "error": "?"})
 
 
 def cmd_scm(url):
@@ -1923,6 +2133,8 @@ def cmd_scm(url):
     def out(d):
         d2 = {"dlpy": "shortcutmode"}
         d2.update(d)
+        if not d.get("use_scb"):
+            buzz("error" if not d.get("ok") else "ready", True)
         jprint(d2)
 
     url = clean_url(url)
@@ -2004,6 +2216,7 @@ def cmd_scb(url=""):
         vmax, tmax = vmax // 2, max(4, tmax // 2)    # URL demasiado larga: reducir
         payload = make_payload(info, url, vmax, tmax)
     print(tr("📲 Enviando las opciones al atajo…"))
+    buzz("error" if not payload.get("ok", True) else "ready", True)
     open_shortcut_text(text)
 
 
@@ -2509,6 +2722,7 @@ def run_conv(args, out, dur=None, show=False, ui=None, label=None):
 
 def apple_convert(path, streams, plan, show=False, ui=None):
     """Aplica `plan`. (nueva_ruta, error): si falla, error != "" y la ruta sigue siendo la original. ui: AnimUI (la escena muestra la conversion)."""
+    buzz("conv")
     audio_only = plan["audio_only"]
     ext = os.path.splitext(path)[1].lower()
     vs = [s for s in streams if s["type"] == "video"][:1]
@@ -2686,6 +2900,7 @@ def run_pick(yt, url, v, a="", x=""):
         if LONG:
             return emit_long(ok=False, error=tr("❌ Falló la descarga: {e}", e=clean_err(e)))
         print(tr("❌ Falló la descarga: {e}", e=clean_err(e)))
+        buzz("error", True)
         return
     if LONG:
         if not path or not os.path.exists(path):
@@ -2761,6 +2976,7 @@ def cmd_convert(path, langs=""):
     labels = langs.split(",") if langs else None
     if not LONG:
         if not real:
+            buzz("error", True)
             return print(tr("❌ Falló la descarga: {e}", e=tr("No se encontró el archivo: {p}", p=path)))
         new, apple_warn, tag_err, tool_err = post_process(real, labels)
         for w in warn_list(apple_warn, tag_err, tool_err):
@@ -2914,11 +3130,9 @@ def cmd_term(url=""):
 
 
 # ------------------------------------------------ 0.3.0: listas en ELC
-def playlist_items(yt, url, info=None):
-    """(info, items) de una lista de reproduccion (extraccion plana, aunque el enlace traiga ?list= de un video). items = [{n,title,url,dur}].
-    Con `info` (ya extraido como lista) no vuelve a leer la red: leer dos veces una lista grande es lo que hacia cancelar el ELC."""
-    if not (info and is_playlist(info) and info.get("entries")):
-        info = extract(yt, url, 25, noplaylist=False)
+def playlist_items(yt, url):
+    """(info, items) de una lista de reproduccion (extraccion plana, aunque el enlace traiga ?list= de un video). items = [{n,title,url,dur}]."""
+    info = extract(yt, url, 25, noplaylist=False)
     items = []
     seen = set()
     if is_playlist(info):
@@ -3078,6 +3292,7 @@ def usage():
   python dlpy.py <url>                descarga interactiva de ese enlace
   python dlpy.py --idiomas            JSON con los idiomas del script
   python dlpy.py --config [K=V ...]   configuración (sin argumentos: menú)
+  python dlpy.py --haptics [on|off|toggle|status|test]   Taptic Engine (apagado por defecto)
   python dlpy.py --scm <url>          JSON rápido (máx. 5 s) con TODO lo encontrado; si no
                                       alcanza o es lista/falta yt-dlp: {"use_scb":true}
   python dlpy.py --scb <url>          igual pero sin límite de tiempo; manda el JSON al atajo
@@ -3108,7 +3323,7 @@ def main(argv):
     if c == "--self-update":
         self_update(argv, quiet=False, force=True)
         return
-    if c not in ("--scm", "--convert", "--idiomas", "--langs", "--config", "--update", "--update-langs", "--update-modules", "--update-deps", "--version", "-v", "--help", "-h") \
+    if c not in ("--scm", "--convert", "--idiomas", "--langs", "--config", "--haptics", "--update", "--update-langs", "--update-modules", "--update-deps", "--version", "-v", "--help", "-h") \
             and self_update(argv, quiet=LONG or c in ("--scb", "--shortcutpick", "--playlist", "--queue")):
         return
     if c in ("--idiomas", "--langs", "--scm"):
@@ -3117,6 +3332,8 @@ def main(argv):
         return cmd_idiomas()
     if c == "--config":
         return cmd_config(a[1:])
+    if c == "--haptics":
+        return cmd_haptics(a[1] if len(a) > 1 else "status")
     if c == "--scm":
         return cmd_scm(a[1] if len(a) > 1 else "")
     if c == "--scb":
@@ -3152,5 +3369,6 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except Exception as exc:
+        buzz("error", True)
         print(tr("❌ Error inesperado ({tipo}): {e}", tipo=exc.__class__.__name__, e=clean_err(exc)))
         sys.exit(1)
