@@ -122,5 +122,7 @@
   "list_only_video": "Only this video",
   "list_whole": "The whole playlist",
   "list_quality": "Quality (best = maximum, audio = audio only)",
-  "list_items": "Items to download"
+  "list_items": "Items to download",
+  "installed_ok": "Installed successfully",
+  "not_installed": "Not installed"
 }

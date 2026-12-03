@@ -122,5 +122,7 @@
   "list_only_video": "Solo este video",
   "list_whole": "Toda la lista",
   "list_quality": "Calidad (best = máxima, audio = solo audio)",
-  "list_items": "Elementos a descargar"
+  "list_items": "Elementos a descargar",
+  "installed_ok": "Instalado correctamente",
+  "not_installed": "No instalada"
 }

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "repository": "ElDelDLpy/DLpy",
+  "branch": "main",
+  "source_commit": "1c2515d886e4aa4af12cef0ed0a4f0136211b5a6",
+  "version": "0.1.9",
+  "files": [
+    "shortcut/DLpy.shortcut",
+    "shortcut/lang/en.json",
+    "shortcut/lang/es.json",
+    "shortcut/version.json"
+  ],
+  "zip": "shortcut.zip",
+  "created_at": "2026-12-03T02:57:33.767038+00:00"
+}
