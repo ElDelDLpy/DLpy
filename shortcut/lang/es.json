@@ -97,6 +97,8 @@
   "mode_title": "Modo de ejecución",
   "mode_normal_desc": "Normal: abre a-Shell mini y vuelve al atajo al terminar.",
   "mode_elc_desc": "ELC (beta): Execute Long Command de a-Shell mini. Sin límite de tiempo, con avance del sistema y con el teléfono bloqueado.",
+  "mode_haptics": "Taptic Engine (beta)",
+  "mode_haptics_desc": "Taptic Engine (beta): vibra al analizar, descargar, convertir, terminar y en errores (sin sonido). Apagado por defecto; esta opción lo enciende o apaga.",
   "elc_ios_old_title": "iOS no compatible",
   "elc_ios_old": "ELC necesita iOS 27 o posterior. Tu iOS:",
   "elc_fallback": "Se usará el modo Normal.",

@@ -1,0 +1,8 @@
+{
+  "version": "0.1.8",
+  "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
+  "notes": {
+    "es": "Modo ELC otra vez en tres comandos largos: analizar, descargar y comprobar (--defer), y convertir solo si el archivo no es compatible con Apple (--convert). Cada comando tiene su propio avance y tiempo en segundo plano. Vuelve el aviso de conversión (Entendido · No volver a mostrar). Requiere dlpy.py 0.3.1.",
+    "en": "ELC mode is back to three long commands: analyze, download and check (--defer), and convert only if the file is not Apple-compatible (--convert). Each command has its own progress and background time. The conversion notice is back (Got it · Don't show again). Requires dlpy.py 0.3.1."
+  }
+}
