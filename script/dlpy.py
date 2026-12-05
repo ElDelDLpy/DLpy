@@ -1,5 +1,9 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
+# 0.3.7: LA AUTOACTUALIZACION DE DLPY.PY YA NO USA RELEASES. Antes consultaba la API de Releases de GitHub (y el asset dlpy.py con su SHA-256); ahora lee
+#        solo script/dlpy.py de la rama main (UPDATE_URL, igual que los idiomas y los modulos). Si su VERSION es MAYOR, y el archivo compila, empieza con #!dlpy.py y
+#        trae VERSION, reemplaza este archivo (copia en dlpy_files/_backups/) y SIGUE con la version nueva, como siempre. Ya no hay verificacion SHA-256 (no hay
+#        asset aparte). Todo lo demas (UPDATE=1, cada UPDATE_DAYS dias, --self-update, DLPY_NOUPDATE) sigue igual.
 # 0.3.6: DEPENDENCIAS ANTES DE ANALIZAR, COMO VIDDYA. pip y yt-dlp se revisan al empezar el analisis, ANTES de importar yt-dlp, con su propio temporizador
 #        (dlpy_files/_deps.json: cada 7 dias, reintento a las 6 h; ya no depende de que GitHub responda). En ELC (--scm --long) se ve en el banner («⤓ Actualizando
 #        yt-dlp (a → b)») con vibracion «update»; en modo Normal --scm (limite de 5 s) manda a --scb cuando toca (motivo «deps») y --scb actualiza y lo imprime antes de
@@ -211,7 +215,7 @@ import importlib.util
 import subprocess
 import urllib.parse
 
-VERSION = "0.3.6"
+VERSION = "0.3.7"
 
 START = time.time()     # para el limite de tiempo de --scm
 LONG = False            # --long: salida JSON unica + avance con `progress` (Execute Long Command)
@@ -242,7 +246,7 @@ DEFAULTS = {
     "PATH": "abs",       # ruta enviada al atajo: abs (absoluta) | home (desde ~) | rel (desde ~/Documents)
     "DEPS": "pip,yt-dlp",  # paquetes de pip que la revision semanal mantiene al dia (separados por coma)
     "TOOLTAG": "1",      # 1 = escribir «DLpy <version>» en el «Software de codificación» del mp4/m4v/m4a final | 0 = no
-    "UPDATE": "1",       # 1 = al abrir, buscar cada semana un Release nuevo de dlpy.py (y poner al dia sus modulos, dependencias e idiomas) | 0 = no
+    "UPDATE": "1",       # 1 = al abrir, buscar cada semana una version nueva de dlpy.py en script/dlpy.py (y poner al dia sus modulos, dependencias e idiomas) | 0 = no
     "HAPTICS": "1",      # 1 = Taptic Engine en cada etapa (analizar, bajar, convertir, listo, error; por defecto, como Viddya) | 0 = sin vibracion
     "HAPTIC_MODE": "auto",  # auto = Core Haptics y, si falla, haptica de sistema | core = solo Core Haptics | system = solo haptica de sistema
     "THERMAL": "1",      # 1 = avisar (solo avisar) si el iPhone esta en estado termico serious/critical | 0 = no
@@ -2393,6 +2397,7 @@ def cmd_config(args):
 
 REPO = "ElDelDLpy/DLpy"
 UPDATE_DAYS = 7
+UPDATE_URL = "https://raw.githubusercontent.com/%s/main/script/dlpy.py" % REPO     # de donde se busca la version nueva de dlpy.py (no Releases)
 
 
 def vtuple(s):
@@ -2418,39 +2423,24 @@ def update_due(set_next=None):
 
 
 def fetch_update():
-    """(consultado, version, codigo): consultado=False si no se pudo hablar con GitHub; version/codigo solo si hay un Release MAS NUEVO
-    y verificado (sha256, compila, #!dlpy.py y VERSION igual a la del tag)."""
+    """(consultado, version, codigo): consultado=False si no se pudo leer script/dlpy.py de GitHub; version/codigo solo si ese archivo trae una
+    VERSION MAS NUEVA y valida (compila, empieza con #!dlpy.py y trae VERSION). Ya no se consultan los Releases."""
     try:
-        rel = json.loads(http_get("https://api.github.com/repos/%s/releases/latest" % REPO, 5).decode("utf-8"))
-        tag = str(rel["tag_name"])
-        new = vtuple(tag)
-    except Exception:
-        return False, None, None
-    if not new or new <= vtuple(VERSION):
-        return True, None, None
-    try:
-        urls = {a.get("name"): str(a.get("browser_download_url") or "") for a in rel.get("assets") or []}
-        pre = "https://github.com/%s/releases/download/%s/" % (REPO, tag)
-        u = urls.get("dlpy.py") or pre + "dlpy.py"
-        us = urls.get("dlpy.py.sha256") or ""
-        if not u.startswith("https://github.com/") or (us and not us.startswith("https://github.com/")):
+        raw = http_get(UPDATE_URL, 30, 4000000)
+        v = re.search(rb'(?m)^VERSION = "(\d+\.\d+\.\d+)"', raw or b"")
+        new = vtuple(v.group(1).decode()) if v else None
+        if not raw or not new or not raw.startswith(b"#!dlpy.py"):
             return False, None, None
-        raw = http_get(u, 30, 4000000)
-        sha = (http_get(us, 6).decode("utf-8", "ignore") if us else "") or str(rel.get("body") or "")
-        m = re.search(r"\b[0-9a-fA-F]{64}\b", sha)
-        if not raw or not m or hashlib.sha256(raw).hexdigest() != m.group(0).lower():
-            return False, None, None
+        if new <= vtuple(VERSION):
+            return True, None, None
         compile(raw, "dlpy.py", "exec")
-        v = re.search(rb'(?m)^VERSION = "(\d+\.\d+\.\d+)"', raw)
-        if not raw.startswith(b"#!dlpy.py") or not v or vtuple(v.group(1).decode()) != new:
-            return False, None, None
         return True, ".".join(map(str, new)), raw
     except Exception:
         return False, None, None
 
 
 def self_update(argv, quiet=True, force=False):
-    """Revision unificada: DLpy (Release nuevo), modulos, dependencias (pip, yt-dlp) e idiomas, cada UPDATE_DAYS dias o ya con `force`.
+    """Revision unificada: DLpy (script/dlpy.py nuevo), modulos, dependencias (pip, yt-dlp) e idiomas, cada UPDATE_DAYS dias o ya con `force`.
     Si hay DLpy nuevo, reescribe este archivo y SIGUE con la version nueva (runpy, mismos argumentos). True si corrio la nueva (quien
     llama termina). quiet: sin prints (salidas JSON); los avisos viajan en «updates»."""
     carried = os.environ.pop("DLPY_UPDNOTES", None)         # avisos de la version anterior (si se acaba de actualizar)
