@@ -1,7 +1,10 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
+# 0.3.6: DEPENDENCIAS ANTES DE ANALIZAR, COMO VIDDYA. pip y yt-dlp se revisan al empezar el analisis, ANTES de importar yt-dlp, con su propio temporizador
+#        (dlpy_files/_deps.json: cada 7 dias, reintento a las 6 h; ya no depende de que GitHub responda). En ELC (--scm --long) se ve en el banner («⤓ Actualizando
+#        yt-dlp (a → b)») con vibracion «update»; en modo Normal --scm (limite de 5 s) manda a --scb cuando toca (motivo «deps») y --scb actualiza y lo imprime antes de
+#        analizar. El aviso de actualizar usa ⤓ y no ↻. Siempre deja el sello, asi que no hay relevos repetidos a --scb.
 # 0.3.5: GLIFOS UNIFICADOS CON VIDDYA. Descarga ↧ -> ⤓ (BN_GLYPH); menu de formatos y ajustes: autor ◉ -> ◎ y titulo ▶︎ -> ▷ (sin relleno, sin version emoji).
-#      - DEPENDENCIAS COMO VIDDYA: pip y yt-dlp se revisan al ANALIZAR en ELC (--scm --long), antes de importar yt-dlp, con su propio temporizador (_deps.json: cada 7 dias, reintento a las 6 h; ya no depende de que GitHub responda) y se ven en el banner («⤓ Actualizando yt-dlp (a → b)») con vibracion «update». El aviso de actualizar usa ⤓ y no ↻.
 #      - LA LINEA EN BLANCO DEL MENU DE AJUSTES. `--settings` y `--settings NN` imprimian cada fila con print() y la salida terminaba en un salto de linea; el atajo
 #        le pega «\n⬅️ Volver» y divide por lineas, asi que entre la ultima fila y «Volver» quedaba una fila vacia. Ahora la lista se escribe SIN salto de linea
 #        final (las filas van separadas por saltos, la ultima no): el atajo no cambia.
@@ -208,7 +211,7 @@ import importlib.util
 import subprocess
 import urllib.parse
 
-VERSION = "0.3.5"
+VERSION = "0.3.6"
 
 START = time.time()     # para el limite de tiempo de --scm
 LONG = False            # --long: salida JSON unica + avance con `progress` (Execute Long Command)
@@ -2057,18 +2060,25 @@ def deps_due():
     return now - st("ok") >= DEPS_EVERY and now - st("try") >= DEPS_RETRY
 
 
-def maybe_update_deps():
-    """--scm --long (analisis en ELC): como Viddya, ANTES de importar yt-dlp revisa pip y yt-dlp si toca (cada 7 dias) y lo muestra en el banner
-    («⤓ Actualizando yt-dlp (a → b)») con su vibracion. Corre en run_bg para que el latido siga. Nunca detiene el analisis."""
+def maybe_update_deps(quiet=True):
+    """ANTES de analizar (y de importar yt-dlp), como Viddya: revisa pip y yt-dlp si toca (cada 7 dias). En ELC (--scm --long) se ve en el banner
+    («⤓ Actualizando yt-dlp (a → b)») con su vibracion; en --scb (terminal) se imprime (quiet=False). Corre en run_bg para que el latido siga.
+    Nunca detiene el analisis y siempre deja el sello (si no, --scm volveria a mandar a --scb en cada enlace)."""
     try:
         if not deps_due():
             return
         if importlib.util.find_spec("yt_dlp") is None:       # sin instalar: import_ytdlp instala la ultima
             deps_stamp(True)
             return
-        run_bg(lambda: check_deps(True, False, False))
+        run_bg(lambda: check_deps(quiet, False, False))
     except Exception:
         pass
+    finally:
+        try:
+            if deps_due():
+                deps_stamp(False)
+        except Exception:
+            pass
 
 
 def check_langs(quiet=True, force=False, install=False, codes=None):
@@ -2644,6 +2654,8 @@ def cmd_scm(url):
     url = clean_url(url)
     if not url:
         return out({"ok": False, "error": tr("No se encontró un enlace válido.")})
+    if deps_due():          # toca revisar pip/yt-dlp: no cabe en SCM_LIMIT; --scb (sin limite) lo hace ANTES de analizar
+        return out({"ok": True, "use_scb": True, "reason": "deps"})
     yt = import_ytdlp(False)
     if yt is None:
         return out({"ok": True, "use_scb": True, "reason": "install"})
@@ -2699,6 +2711,7 @@ def start(url=""):
 
 def cmd_scb(url=""):
     """Igual que --scm pero sin limite de tiempo; luego manda el JSON al atajo."""
+    maybe_update_deps(False)           # como Viddya: pip y yt-dlp al dia ANTES de analizar (si toca)
     url, yt = start(url)
     if not url:
         return
