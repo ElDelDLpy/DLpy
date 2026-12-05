@@ -1,6 +1,7 @@
 #!dlpy.py
 # -*- coding: utf-8 -*-
 # 0.3.5: GLIFOS UNIFICADOS CON VIDDYA. Descarga ↧ -> ⤓ (BN_GLYPH); menu de formatos y ajustes: autor ◉ -> ◎ y titulo ▶︎ -> ▷ (sin relleno, sin version emoji).
+#      - DEPENDENCIAS COMO VIDDYA: pip y yt-dlp se revisan al ANALIZAR en ELC (--scm --long), antes de importar yt-dlp, con su propio temporizador (_deps.json: cada 7 dias, reintento a las 6 h; ya no depende de que GitHub responda) y se ven en el banner («⤓ Actualizando yt-dlp (a → b)») con vibracion «update». El aviso de actualizar usa ⤓ y no ↻.
 #      - LA LINEA EN BLANCO DEL MENU DE AJUSTES. `--settings` y `--settings NN` imprimian cada fila con print() y la salida terminaba en un salto de linea; el atajo
 #        le pega «\n⬅️ Volver» y divide por lineas, asi que entre la ultima fila y «Volver» quedaba una fila vacia. Ahora la lista se escribe SIN salto de linea
 #        final (las filas van separadas por saltos, la ultima no): el atajo no cambia.
@@ -438,7 +439,7 @@ def upd_say(text, quiet=None):
         UPD_NOTES.append(text)
     del UPD_NOTES[:-20]
     if LONG:
-        prog_busy(text)
+        prog_busy("⬇" + text[1:] if text.startswith("🔄") else text)     # actualizando = ⤓ en el banner (como Viddya; ↻ queda para convertir)
     if text.startswith(("⬇", "🔄")) and time.time() - _UPD_BUZZ[0] > 1.5:     # instalando / actualizando de verdad (no «buscando» ni «al dia»)
         _UPD_BUZZ[0] = time.time()
         buzz("update")
@@ -2004,12 +2005,70 @@ def check_deps(quiet=True, force=False, install=False, names=None):
     """update_deps + avisos (`names`: solo esos paquetes, p. ej. yt-dlp)."""
     upd_search(", ".join(names) if names else tr("dependencias"), quiet)
     seen, done, bad = update_deps(install, quiet, names)
+    if not names:
+        deps_stamp(bool(seen and not bad))
     if done:
         upd_say(tr("📦 Dependencias instaladas o actualizadas: {d}", d=", ".join("%s %s → %s" % (n, a or "-", b) for n, a, b in done)), quiet)
     if bad:
         upd_say(tr("⚠️ No se pudo instalar o actualizar: {d}", d=", ".join(bad)), quiet)
     if not done and not bad:
         upd_say(tr("✅ Dependencias al día.") if seen else tr("⚠️ No se pudo consultar las dependencias."), quiet)
+
+
+DEPS_EVERY = 7 * 86400     # dependencias de pip (pip, yt-dlp): una revision por semana, sin depender de GitHub
+DEPS_RETRY = 6 * 3600      # si no se pudo consultar PyPI (sin red...), reintenta pasado este tiempo
+
+
+def _deps_file():
+    return os.path.join(base_dir(), "_deps.json")
+
+
+def deps_state():
+    try:
+        with open(_deps_file(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def deps_stamp(ok):
+    """«try» = ultimo intento; «ok» = ultima vez que PyPI respondio y todo quedo bien."""
+    d, now = deps_state(), time.time()
+    d["try"] = now
+    if ok:
+        d["ok"] = now
+    try:
+        os.makedirs(base_dir(), exist_ok=True)
+        with open(_deps_file(), "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+def deps_due():
+    if CFG["UPDATE"] != "1" or os.environ.get("DLPY_NOUPDATE"):
+        return False
+    d, now = deps_state(), time.time()
+
+    def st(k):
+        v = d.get(k, 0)
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v <= now else 0     # reloj atrasado = nunca
+    return now - st("ok") >= DEPS_EVERY and now - st("try") >= DEPS_RETRY
+
+
+def maybe_update_deps():
+    """--scm --long (analisis en ELC): como Viddya, ANTES de importar yt-dlp revisa pip y yt-dlp si toca (cada 7 dias) y lo muestra en el banner
+    («⤓ Actualizando yt-dlp (a → b)») con su vibracion. Corre en run_bg para que el latido siga. Nunca detiene el analisis."""
+    try:
+        if not deps_due():
+            return
+        if importlib.util.find_spec("yt_dlp") is None:       # sin instalar: import_ytdlp instala la ultima
+            deps_stamp(True)
+            return
+        run_bg(lambda: check_deps(True, False, False))
+    except Exception:
+        pass
 
 
 def check_langs(quiet=True, force=False, install=False, codes=None):
@@ -2553,6 +2612,7 @@ def long_scm(url):
             if not url:
                 return out({"ok": False, "error": tr("No se encontró un enlace válido.")})
             prog_busy("DLpy")
+            maybe_update_deps()
             yt = import_ytdlp(True)
             if yt is None:
                 return out({"ok": False, "error": tr("No se pudo instalar yt-dlp. Revisa tu conexión.")})
