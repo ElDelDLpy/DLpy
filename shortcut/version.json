@@ -1,8 +1,8 @@
 {
-  "version": "0.1.10",
+  "version": "0.1.11",
   "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
   "notes": {
-    "es": "📳 Nuevo Taptic Engine (beta) en Configuración → Beta: vibra al analizar, descargar, convertir, terminar y en errores (sin sonido). Apagado por defecto; la misma opción lo enciende o apaga.",
-    "en": "📳 New Taptic Engine (beta) in Settings → Beta: vibrates when analyzing, downloading, converting, finishing and on errors (silent). Off by default; the same option turns it on or off."
+    "es": "Corrige «Volver» en Ajustes del script: ahora regresa al menú Beta en vez de cerrar el atajo.",
+    "en": "Fixes “Back” in Script settings: it now returns to the Beta menu instead of closing the shortcut."
   }
 }
