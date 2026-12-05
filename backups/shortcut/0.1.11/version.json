@@ -1,0 +1,8 @@
+{
+  "version": "0.1.11",
+  "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
+  "notes": {
+    "es": "Corrige «Volver» en Ajustes del script: ahora regresa al menú Beta en vez de cerrar el atajo.",
+    "en": "Fixes “Back” in Script settings: it now returns to the Beta menu instead of closing the shortcut."
+  }
+}
