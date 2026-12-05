@@ -1,0 +1,8 @@
+{
+  "version": "0.1.12",
+  "url": "https://raw.githubusercontent.com/ElDelDLpy/DLpy/main/shortcut/DLpy.shortcut",
+  "notes": {
+    "es": "⚠️ Actualización urgente. Requiere dlpy.py 0.3.6. El atajo ahora busca las actualizaciones del script solo en /script (ya no en releases).",
+    "en": "⚠️ Urgent update. Requires dlpy.py 0.3.6. The shortcut now checks for script updates only in /script (no longer in releases)."
+  }
+}
